@@ -1,7 +1,9 @@
 import type { WorkHistoryReader } from '@/types';
 
 export const TREG_PEOPLE_ENRICH_URL = 'https://treg.to/call/treg.people.enrich';
-export const TREG_MAX_COST_USD = '0.03';
+export const TREG_MAX_COST_USD = '0.05';
+// Without a preferred provider treg stops after its five cheapest, which never reach the ones that return work history.
+export const TREG_PREFERRED_PROVIDER = 'apollo';
 export const WORK_HISTORY_MAX = 15;
 export const WORK_PERIOD_MONTH = /^\d{4}(?:-\d{2})?/;
 export const PEOPLE_LOOKUPS_MAX = 25;

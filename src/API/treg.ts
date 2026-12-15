@@ -4,6 +4,7 @@ import {
   TREG_LOG_NAME,
   TREG_MAX_COST_USD,
   TREG_PEOPLE_ENRICH_URL,
+  TREG_PREFERRED_PROVIDER,
   WORK_HISTORY_MAX,
   WORK_HISTORY_READERS,
   WORK_PERIOD_MONTH,
@@ -66,6 +67,7 @@ export const enrichPersonByEmail = async (email: string, signal: AbortSignal): P
     headers: {
       'X-Treg-Token': TREG_API_KEY,
       'X-Treg-Route-Max-Cost': TREG_MAX_COST_USD,
+      'X-Treg-Route-Prefer': TREG_PREFERRED_PROVIDER,
       'content-type': 'application/json',
       accept: 'application/json',
     },

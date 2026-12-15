@@ -116,6 +116,7 @@ export interface RequestDocument {
   questionUnseen: boolean;
   askerHiddenAt: Date | null;
   usageNoticeAt: Date | null;
+  checkBlockedAt: Date | null;
   subjectHiddenAt: Date | null;
   askerTitle: string | null;
   subjectTitle: string | null;

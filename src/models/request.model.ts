@@ -204,6 +204,7 @@ const requestSchema = new Schema<RequestDocument>(
     questionUnseen: { type: Boolean, default: false },
     askerHiddenAt: { type: Date, default: null },
     usageNoticeAt: { type: Date, default: null },
+    checkBlockedAt: { type: Date, default: null },
     subjectHiddenAt: { type: Date, default: null },
     askerTitle: { type: String, default: null }, // the asker's private name for the chat, shown only to them
     subjectTitle: { type: String, default: null }, // the subject's private name for the chat, shown only to them

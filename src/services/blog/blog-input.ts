@@ -210,7 +210,7 @@ const photo = (value: unknown, sections: number): BlogPhoto | null => {
   const fields = record(value, 'Photo');
   return {
     ...image(fields, 'Photo'),
-    caption: text(fields.caption, 'Photo caption'),
+    caption: text(fields.caption, 'Photo caption', BLOG_LIMITS.line, true),
     after: whole(fields.after, 'Photo position', sections),
   };
 };

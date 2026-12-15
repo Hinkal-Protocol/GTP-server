@@ -176,6 +176,10 @@ export const CHAT_COPY = {
   stepChecked: 'Information from the connected accounts is checked privately',
   stepReceiveOne: 'You receive the verified answer',
   stepReceiveMany: 'You receive the verified answers',
+  checkBlocked:
+    '{name} agreed, but the check can’t run because your usage has run out. Get more usage, then ask {name} to run it again.',
+  checkBlockedTeam:
+    '{name} agreed, but the check can’t run because your team’s usage has run out. Ask {owner} to turn on pay as you go or raise its limit, then ask {name} to run it again.',
   choseNotToAnswer: '{name} chose not to answer.',
   youCancelledIt: 'You cancelled this, so {name} can’t answer it.',
   checkedRecords: 'GTP checked {name}’s records.',

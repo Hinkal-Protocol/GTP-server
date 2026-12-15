@@ -82,6 +82,7 @@ export const sentRequestView = (row: RequestDocument, subjectName: string, viewe
   chat: row.chat ?? [],
   unseen: answerUnseenBy(row, viewer.toLowerCase()),
   title: row.askerTitle ?? null,
+  checkBlocked: Boolean(row.checkBlockedAt),
 });
 
 export const inboxRequestView = (

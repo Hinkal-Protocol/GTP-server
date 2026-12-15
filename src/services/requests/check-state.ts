@@ -67,6 +67,7 @@ export const markCheckRunning = async (
     {
       $set: {
         'questions.$.check': { state: CHECK_STATE.running, stage, aliveAt: new Date(), error: null, runId },
+        checkBlockedAt: null,
         ...(choice && {
           'questions.$.depth': choice.depth,
           'questions.$.exclusions': choice.exclusions,

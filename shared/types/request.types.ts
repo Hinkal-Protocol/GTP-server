@@ -93,6 +93,7 @@ export interface IncomingRequest {
   isSubject?: boolean;
   isRequester?: boolean;
   language?: string;
+  checkBlocked?: boolean;
 }
 
 // The side panel lists full requests, so an open chat reads its rounds from the lists instead of fetching each one.

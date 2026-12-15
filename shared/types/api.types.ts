@@ -218,6 +218,7 @@ export interface RequestProgress {
   createdAt: string;
   decidedAt: string | null;
   cancelledAt: string | null;
+  checkBlocked: boolean;
 }
 
 export interface AnalyzeResponse {
