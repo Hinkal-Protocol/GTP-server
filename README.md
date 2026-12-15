@@ -72,7 +72,14 @@ the evidence so far to your browser. It is signed so the server can tell if it w
 ([`src/services/verification/evidence/sealed-evidence.ts`](src/services/verification/evidence/sealed-evidence.ts)).
 When the check starts, the browser sends it back once more. `runAnalysis` in
 [`src/services/verification/analysis/run-check.ts`](src/services/verification/analysis/run-check.ts) opens it in
-memory and has Gemini on Google Cloud Vertex AI analyze it ([`src/API/gemini.ts`](src/API/gemini.ts)).
+memory and has Gemini on Google Cloud Vertex AI analyze it ([`src/API/gemini.ts`](src/API/gemini.ts)). The request
+goes to Vertex AI under GTP's own Google Cloud project (`GEMINI_ENDPOINT` in
+[`src/constants/gemini.constants.ts`](src/constants/gemini.constants.ts)), not to a consumer AI app. That project is set
+up for zero data retention: caching is turned off and it is exempt from prompt logging for abuse monitoring, so Google
+does not keep the prompts or the answers. The code uses no Gemini feature that would keep data anyway, such as
+grounding with Google Search or cached context. These are project settings rather than code, so this repository can't
+show them; Google describes them in
+[Gemini platform and zero data retention](https://docs.cloud.google.com/gemini/platform/resources/zero-data-retention).
 
 **Only what GTP wrote is saved.** After the analysis, `runAnalysis` saves the answer with its findings (`artifact`)
 and the names of the sources used (`connected`). `saveMemo` in
