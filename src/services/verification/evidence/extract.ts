@@ -4,6 +4,7 @@ import {
   mapWithConcurrency,
   SLACK_MIN_MESSAGE_LENGTH,
   SLACK_SUBJECT_MENTION,
+  SLACK_THREAD_CONTEXT_LABEL,
 } from '@gtp/shared';
 import { hashObject, sha256 } from '@/functions/crypto/hash';
 import type {
@@ -188,19 +189,44 @@ const lineWithParents = (lines: string[], index: number): string => {
   return kept.join('\n');
 };
 
-// Meeting notes hold everyone's words, and the model tends to credit a whole meeting to whoever recorded it. There a
-// fact is the subject's only when a line the model cites for it (its subject line or its quote), or the bullet that line
-// sits under, really is in the item and names them.
-const isTiedToSubject = (item: RawEvidenceItem, cited: Array<string | null>, tokens: string[]): boolean => {
-  if (item.provenance.source !== 'granola' || tokens.length <= 2) return true;
+const isOthersChannelPost = (item: RawEvidenceItem, subjectId: string): boolean =>
+  item.provenance.source === 'slack' &&
+  item.content.from !== subjectId &&
+  (item.content.to ?? []).some(isSlackChannelLabel);
+
+const postNamesSubject = (item: RawEvidenceItem, tokens: string[]): boolean =>
+  mentions(item.content.body.split(SLACK_THREAD_CONTEXT_LABEL)[0], tokens);
+
+// Meeting notes and other people's channel posts hold everyone's words, and the model tends to credit them to whoever
+// recorded or can read them. There a fact is the subject's only when a line the model cites for it (its subject line or
+// its quote), or the bullet that line sits under, really is in the item and names them. The model rewrites Slack markup
+// when it copies a line, so a channel post whose cited lines cannot be found counts when the post itself names them.
+const isTiedToSubject = (
+  item: RawEvidenceItem,
+  subjectId: string,
+  cited: Array<string | null>,
+  tokens: string[],
+): boolean => {
+  const isMeeting = item.provenance.source === 'granola' && tokens.length > 2;
+  if (!isMeeting && !isOthersChannelPost(item, subjectId)) return true;
 
   const lines = item.content.body.split('\n');
-  return cited.some((line) => {
+  const found = cited.flatMap((line) => {
     const target = comparable(line ?? '').slice(0, QUOTE_MATCH_LENGTH);
-    if (target.length < QUOTE_MATCH_MIN_LENGTH) return false;
+    if (target.length < QUOTE_MATCH_MIN_LENGTH) return [];
     const index = lines.findIndex((entry) => comparable(entry).includes(target));
-    return index >= 0 && mentions(lineWithParents(lines, index), tokens);
+    return index >= 0 ? [index] : [];
   });
+  if (found.length) return found.some((index) => mentions(lineWithParents(lines, index), tokens));
+  return !isMeeting && postNamesSubject(item, tokens);
+};
+
+const fallbackEvents = (items: RawEvidenceItem[], subjectId: string, subjectNames: string[]): EvidenceEvent[] => {
+  const tokens = subjectTokensOf(subjectId, subjectNames);
+  return heuristicEvents(
+    items.filter((item) => !isOthersChannelPost(item, subjectId) || postNamesSubject(item, tokens)),
+    subjectId,
+  );
 };
 
 const extractFromItems = async (
@@ -262,7 +288,7 @@ const extractFromItems = async (
     const quote = r.quote ? String(r.quote) : null;
     const subjectLine = r.subject_line ? String(r.subject_line) : null;
     const outcomeContext = type === 'OUTCOME' && r.bearing === 'context';
-    if (!outcomeContext && !isTiedToSubject(item, [subjectLine, quote], tokens)) return [];
+    if (!outcomeContext && !isTiedToSubject(item, subjectId, [subjectLine, quote], tokens)) return [];
     return [
       {
         id: sha256(`${item.id}:${idx}:${type}`).slice(0, EVENT_ID_LENGTH),
@@ -395,13 +421,17 @@ export const extractEvents = async (
 
     if (events.length === 0 && items.length > 0) {
       Logger.warn(`extraction produced no events from ${worthReading.length} items; using heuristics`);
-      return { events: heuristicEvents(items, subjectId), usedFallback: true, itemsAnalyzed: items.length };
+      return {
+        events: fallbackEvents(items, subjectId, subjectNames),
+        usedFallback: true,
+        itemsAnalyzed: items.length,
+      };
     }
 
     return { events, usedFallback: failed.length > 0, itemsAnalyzed: items.length };
   } catch {
     Logger.warn('extraction failed, using heuristics');
-    return { events: heuristicEvents(items, subjectId), usedFallback: true, itemsAnalyzed: items.length };
+    return { events: fallbackEvents(items, subjectId, subjectNames), usedFallback: true, itemsAnalyzed: items.length };
   }
 };
 
