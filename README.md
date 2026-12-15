@@ -52,16 +52,36 @@ the evidence only from records that pass.
 
 ### 3. Your emails, messages and files aren't saved, and what GTP keeps is encrypted
 
-**Not saved.** The browser sends the signed records to the server in chunks (`sealProofs` in
-[`src/controllers/checks.ts`](src/controllers/checks.ts)). The server verifies each chunk and sends the evidence so far
-back to your browser instead of writing it to the database. It is signed so the server can tell if it was changed
+"Saved" here means written to a database, a file or a log. During a check the server does read your emails, messages
+and files, because that is how GTP analyzes them with AI. It holds them in memory only, for the length of one
+request, and never writes them anywhere.
+
+**The evidence lives in memory.**
+[`src/services/verification/evidence/proven-evidence.ts`](src/services/verification/evidence/proven-evidence.ts) reads
+each verified record into an `EvidenceStore` ([`src/types/evidence.types.ts`](src/types/evidence.types.ts)). Despite
+its name, this is not storage: it is a plain in-memory object, made new for each request by `newEvidenceStore` or
+rebuilt from what the browser sends back, and it is never passed to a database model or written to disk.
+
+**It goes back to your browser, not into the database.** The browser sends the signed records to the server in chunks
+(`sealProofs` in [`src/controllers/checks.ts`](src/controllers/checks.ts)). The server verifies each chunk and returns
+the evidence so far to your browser. It is signed so the server can tell if it was changed
 ([`src/services/verification/evidence/sealed-evidence.ts`](src/services/verification/evidence/sealed-evidence.ts)).
 When the check starts, the browser sends it back once more. `runAnalysis` in
 [`src/services/verification/analysis/run-check.ts`](src/services/verification/analysis/run-check.ts) opens it in
-memory, has Gemini on Google Cloud Vertex AI analyze it ([`src/API/gemini.ts`](src/API/gemini.ts)), and saves only
-what GTP wrote: the answer with its findings (`artifact`), and a short memo for later questions on the same request
-(`memo`, written in [`src/services/verification/memory/memo.ts`](src/services/verification/memory/memo.ts)). The logs
-get only GTP's own error messages and counts, never the evidence.
+memory and has Gemini on Google Cloud Vertex AI analyze it ([`src/API/gemini.ts`](src/API/gemini.ts)).
+
+**Only what GTP wrote is saved.** After the analysis, `runAnalysis` saves the answer with its findings (`artifact`)
+and the names of the sources used (`connected`). `saveMemo` in
+[`src/services/verification/memory/memo.ts`](src/services/verification/memory/memo.ts) saves short notes for later
+questions on the same request (`memo`). The AI writing them is told to describe what was found and never copy quotes
+(`MEMO_PROMPT` in [`src/constants/prompts.constants.ts`](src/constants/prompts.constants.ts)).
+
+**There is nowhere else for it to go.** The server keeps data in only two places: the MongoDB models in
+[`src/models/`](src/models/) and Google Cloud Storage through [`src/API/storage.ts`](src/API/storage.ts). No model has
+a field for message text, attachments, transcripts or evidence items. Cloud Storage holds only profile pictures, blog
+images, share images and files the person asking attaches to a request. The logs get only GTP's own error messages
+and counts (`describeAnalysisError` in
+[`src/services/verification/analysis/run-check.ts`](src/services/verification/analysis/run-check.ts)).
 
 **Encrypted.** Every stored field that holds text you wrote or that GTP wrote from your accounts is declared with
 `encryptedString` or `encryptedJson` in [`src/models/`](src/models/). For a check, that is the answer
