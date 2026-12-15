@@ -31,4 +31,5 @@ export const API_ERROR_CODES = {
   notTeamMember: 'not_team_member',
   paygCardNeeded: 'payg_card_needed',
   paygUnpaid: 'payg_unpaid',
+  exclusionsUnclear: 'exclusions_unclear',
 } as const;

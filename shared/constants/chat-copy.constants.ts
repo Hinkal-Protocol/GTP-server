@@ -291,6 +291,7 @@ export const CHAT_COPY = {
   exclusionsNoting: 'Writing the note {asker} will see…',
   exclusionsPreview: '{asker} will see that you asked GTP to leave out {note}, so this answer doesn’t cover that.',
   exclusionsNoteFailed: 'GTP couldn’t write the note for {asker}.',
+  exclusionsUnclear: 'GTP can’t tell what to leave out. Name a topic, person or period, or clear the field.',
   sessionEnded:
     'Your session has ended. GTP no longer has access to your {accounts}, and your emails and files weren’t kept.',
   privacyNote: '{asker} won’t see your {data}.',

@@ -7,7 +7,13 @@ import { languageName } from '@/services/chat-copy/chat-copy';
 const NOTE_PURPOSE = 'gtp-exclusions-note';
 
 interface ExclusionsNoteReply {
+  clear?: unknown;
   note?: unknown;
+}
+
+interface ExclusionsNote {
+  clear: boolean;
+  note: string;
 }
 
 interface NoteBinding {
@@ -15,7 +21,11 @@ interface NoteBinding {
   requestId: string;
 }
 
-export const exclusionsNoteFor = async (exclusions: string, questions: string[], language = ''): Promise<string> => {
+export const exclusionsNoteFor = async (
+  exclusions: string,
+  questions: string[],
+  language = '',
+): Promise<ExclusionsNote> => {
   const reply = await new Gemini().chat({
     model: GEMINI_MODEL,
     feature: 'exclusions_note',
@@ -24,10 +34,17 @@ export const exclusionsNoteFor = async (exclusions: string, questions: string[],
     content: `EXCLUDED: ${JSON.stringify(exclusions)}\n\nQUESTIONS:\n${questions.map((question, index) => `${index + 1}. ${question}`).join('\n')}${language ? `\n\nLANGUAGE: ${languageName(language)}` : ''}`,
     json: true,
   });
-  const { note } = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as ExclusionsNoteReply;
-  return typeof note === 'string'
-    ? note.replace(/\s+/g, ' ').trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH).trim()
-    : '';
+  const { clear, note } = JSON.parse(
+    reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1),
+  ) as ExclusionsNoteReply;
+  if (clear === false) return { clear: false, note: '' };
+  return {
+    clear: true,
+    note:
+      typeof note === 'string'
+        ? note.replace(/\s+/g, ' ').trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH).trim()
+        : '',
+  };
 };
 
 export const signExclusionsNote = ({ googleSub, requestId }: NoteBinding, exclusions: string, note: string): string =>

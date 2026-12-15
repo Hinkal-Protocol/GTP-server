@@ -158,7 +158,12 @@ export const noteExclusions = async (req: Request, res: Response) => {
     if (!text || text.length > CHECK_EXCLUSIONS_MAX_LENGTH) {
       return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.exclusionsInvalid });
     }
-    const note = await exclusionsNoteFor(text, found.questions.map(askerWording), found.language);
+    const { clear, note } = await exclusionsNoteFor(text, found.questions.map(askerWording), found.language);
+    if (!clear) {
+      return res
+        .status(HttpStatus.BadRequest)
+        .json({ error: REQUEST_ERRORS.exclusionsUnclear, code: API_ERROR_CODES.exclusionsUnclear });
+    }
     if (!note) return res.status(HttpStatus.ServerError).json({ error: REQUEST_ERRORS.exclusionsNoteFailed });
     const signature = signExclusionsNote({ googleSub: session.googleSub, requestId: found.requestId }, text, note);
     return res.status(HttpStatus.Ok).json({ note, signature } satisfies ExclusionsNoteResponse);
