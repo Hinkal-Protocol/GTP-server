@@ -12,11 +12,11 @@ below are relative to the root of this repository.
 
 GTP makes three promises about your data. Each section below says how the code keeps it and which files show it.
 
-| Promise                                                                                                                                                                      | Main files                                                                                                                                                                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. The server can't read the access tokens to your Gmail, Slack, GitHub or Granola account.                                                                                  | [`src/services/attestor/traffic.ts`](src/services/attestor/traffic.ts), [`src/services/attestor/http.ts`](src/services/attestor/http.ts)                                                                                                                                                                 |
-| 2. Each record is checked against its source and signed, so any change would show.                                                                                           | [`src/services/attestor/handshake.ts`](src/services/attestor/handshake.ts), [`src/services/attestor/claim.ts`](src/services/attestor/claim.ts)                                                                                                                                                           |
-| 3. The emails, messages and files GTP reads from your accounts are only read in memory while AI analyzes them and never saved, and what GTP keeps from a check is encrypted. | [`src/controllers/checks.ts`](src/controllers/checks.ts), [`src/services/verification/analysis/run-check.ts`](src/services/verification/analysis/run-check.ts), [`src/functions/crypto/encryption.ts`](src/functions/crypto/encryption.ts), [`src/models/request.model.ts`](src/models/request.model.ts) |
+| Promise                                                                                                                                                                                                                                    | Main files                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. The server can't read the access tokens to your Gmail, Slack, GitHub or Granola account.                                                                                                                                                | [`src/services/attestor/traffic.ts`](src/services/attestor/traffic.ts), [`src/services/attestor/http.ts`](src/services/attestor/http.ts)                                                                                                                                                                 |
+| 2. Each record is checked against its source and signed, so any change would show.                                                                                                                                                         | [`src/services/attestor/handshake.ts`](src/services/attestor/handshake.ts), [`src/services/attestor/claim.ts`](src/services/attestor/claim.ts)                                                                                                                                                           |
+| 3. The emails, messages and files GTP reads from your accounts are only held in memory while AI analyzes them, never saved to the database, file storage or logs, and the answer, findings and notes GTP keeps from a check are encrypted. | [`src/controllers/checks.ts`](src/controllers/checks.ts), [`src/services/verification/analysis/run-check.ts`](src/services/verification/analysis/run-check.ts), [`src/functions/crypto/encryption.ts`](src/functions/crypto/encryption.ts), [`src/models/request.model.ts`](src/models/request.model.ts) |
 
 ### 1. The server can't read the access tokens to your accounts
 
@@ -50,7 +50,7 @@ the same signed-in person and is recent.
 [`src/services/verification/evidence/proven-evidence.ts`](src/services/verification/evidence/proven-evidence.ts) builds
 the evidence only from records that pass.
 
-### 3. What GTP reads from your accounts is never saved, and what GTP keeps is encrypted
+### 3. What GTP reads from your accounts is never saved, and the answer, findings and notes it keeps are encrypted
 
 This is about what GTP reads from your connected Gmail, Slack, GitHub and Granola accounts during a check. "Saved"
 means written to a database, a file or a log. During a check the server does read your emails, messages and files,
@@ -101,7 +101,8 @@ declared with `encryptedString` or `encryptedJson` in [`src/models/`](src/models
 reach the database ([`src/functions/crypto/encryption.ts`](src/functions/crypto/encryption.ts)). Files someone uploads
 to GTP themselves are encrypted the same way before they are stored ([`src/API/storage.ts`](src/API/storage.ts)). When
 a lookup has to find an encrypted field, the field also gets a keyed hash (`hmacText`) and the query matches that
-hash, never the plain text.
+hash, never the plain text. Fields that hold no text, such as IDs, statuses, timestamps, counts and source names
+(`gmail`, `slack`), are stored as they are.
 
 ## License
 
