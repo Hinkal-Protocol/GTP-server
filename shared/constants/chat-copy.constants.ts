@@ -1,4 +1,4 @@
-import { CHAT_FILES_MAX, IDEAS_PER_BATCH } from './question.constants';
+import { CHAT_FILES_MAX, IDEAS_PER_BATCH, QUESTION_MAX_LENGTH } from './question.constants';
 
 export const CHAT_COPY = {
   willSend: 'Here’s what will be sent:',
@@ -84,6 +84,7 @@ export const CHAT_COPY = {
   overlapRemove: 'Remove Q{drop}',
   overlapKeep: 'Keep both',
   cantCheckQuestion: 'GTP can’t check this one as it is. Remove it or change the question.',
+  questionTooLong: `This question is too long. Keep it to ${QUESTION_MAX_LENGTH} characters or fewer.`,
   undo: 'Undo',
   removeQuestion: 'Remove question {number}',
   editQuestion: 'Question {number}',
@@ -427,6 +428,8 @@ export const CHAT_COPY = {
   shareAdd: 'Add an email',
   shareAsk: 'Ask {name}',
   shareRemove: 'Remove {email}',
+  shareRemoveApproved: 'Remove access. They won’t be able to see this answer anymore.',
+  shareRemoveWaiting: 'Cancel this request. {name} won’t be asked about this email.',
   shareListed: 'This email is already on the list.',
   stopped: 'Stopped.',
 };
