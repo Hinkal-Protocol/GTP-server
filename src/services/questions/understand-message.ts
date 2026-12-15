@@ -1,0 +1,521 @@
+import {
+  CHAT_ACTION,
+  CHAT_COPY,
+  type ChatAction,
+  type ChatCopy,
+  type ChatFileInput,
+  type ChatTurn,
+  EMAIL_PATTERN,
+  fillCopy,
+  IDEAS_QUEUE_MAX,
+  MESSAGE_INTENT,
+  QUESTION_MAX_LENGTH,
+  SHARED_FILES_LEAD,
+  SHARPEN_KIND,
+  type UnderstoodMessage,
+} from '@gtp/shared';
+import { Gemini } from '@/API';
+import { undeliverableReason } from '@/functions/mail';
+import { isReadableFile, Logger } from '@/functions/utils';
+import {
+  FILE_IDEAS_MAX_TOKENS,
+  FILE_IDEAS_PROMPT,
+  FILE_TYPE_UNREADABLE_ANSWER,
+  FILE_UNREADABLE_ANSWER,
+  GEMINI_MODEL,
+  HELP_ANSWER_MAX_LENGTH,
+  UNDERSTAND_CHAT_INTENT,
+  UNDERSTAND_FAILED_ANSWER,
+  UNDERSTAND_IDEAS_MAX,
+  UNDERSTAND_MAX_TOKENS,
+  UNDERSTAND_PROMPT,
+} from '@/constants';
+import { chatCopy, languageCode } from '@/services/chat-copy/chat-copy';
+import { hasUsableFiles } from '../requests/request-files';
+import { askAboutFiles, readFilesForModel } from './file-content';
+import { sharpenQuestion } from './sharpen-question';
+
+interface UnderstandReply {
+  intent?: unknown;
+  question?: unknown;
+  files?: unknown;
+  lead?: unknown;
+  ideas?: unknown;
+  idea_files?: unknown;
+  question_files?: unknown;
+  answer?: unknown;
+  action?: unknown;
+  recipient?: unknown;
+  others?: unknown;
+  aboutAsker?: unknown;
+  capped?: unknown;
+  language?: unknown;
+  asked?: unknown;
+}
+
+interface ActionReply {
+  kind?: unknown;
+  questions?: unknown;
+  question?: unknown;
+  text?: unknown;
+  edits?: unknown;
+  email?: unknown;
+  name?: unknown;
+}
+
+interface MessageContext {
+  message: string;
+  history: ChatTurn[];
+  files: ChatFileInput[];
+  shared?: ChatFileInput[];
+  askerProfile: string;
+  repeats?: string[];
+}
+
+const text = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
+const LIST_ITEM = /^\d{1,2}\.\s/;
+const INLINE_ITEM = /(^|[:?.!]\s+)(\d{1,2})\.\s/g;
+const CLAUSE_BREAK = /,|\s(?:and|or)\s/g;
+
+const inlineItems = (line: string): string[] => {
+  const starts: number[] = [];
+  for (const match of line.matchAll(INLINE_ITEM)) {
+    if (Number(match[2]) === starts.length + 1) starts.push((match.index ?? 0) + match[1].length);
+  }
+  if (starts.length < 2) return [line];
+  const items = starts.map((start, index) => line.slice(start, starts[index + 1]).trim());
+  const last = items[items.length - 1];
+  const end = last.indexOf('? ');
+  const tail = end < 0 ? '' : last.slice(end + 1).trim();
+  if (tail) items[items.length - 1] = last.slice(0, end + 1);
+  const lead = line.slice(0, starts[0]).trim();
+  return [...(lead ? [lead, ''] : []), ...items, ...(tail ? ['', tail] : [])];
+};
+
+const lines = (value: unknown): string => {
+  if (typeof value !== 'string') return '';
+  const split = value.split('\n').flatMap((line) => inlineItems(text(line)));
+  const spaced = split.flatMap((line, index) => {
+    const before = split[index - 1];
+    const turns = Boolean(line && before) && LIST_ITEM.test(line) !== LIST_ITEM.test(before);
+    return turns ? ['', line] : [line];
+  });
+  return spaced
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+};
+
+const listedQuestions = (message: string): string[] =>
+  lines(message)
+    .split('\n')
+    .filter((line) => LIST_ITEM.test(line))
+    .map((line) => line.replace(LIST_ITEM, '').trim())
+    .filter((item) => item && item.length <= QUESTION_MAX_LENGTH)
+    .slice(0, IDEAS_QUEUE_MAX);
+
+const comparable = (value: string): string =>
+  value
+    .toLowerCase()
+    .replace(/[?.!,\s]+/g, ' ')
+    .trim();
+
+const chatContent = (
+  { message, history, repeats = [] }: MessageContext,
+  sections: string[] = [],
+  earlier: string[] = [],
+): string =>
+  [
+    history.length > 0 && `HISTORY:\n${history.map((turn) => `${turn.from.toUpperCase()}: ${turn.text}`).join('\n')}`,
+    sections.length > 0 && `FILES:\n${sections.join('\n\n')}`,
+    earlier.length > 0 && `EARLIER FILES:\n${earlier.join('\n\n')}`,
+    repeats.length > 0 && `ALREADY IN HISTORY, never offer these again: ${repeats.join(' | ')}`,
+    message && `MESSAGE: ${message}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+// Every question asked, offered or sent so far is written out in the history.
+const inHistory = (history: ChatTurn[]) => {
+  const said = ` ${comparable(history.map((turn) => turn.text).join(' '))} `;
+  return (value: string): boolean => said.includes(` ${comparable(value)} `);
+};
+
+// Apostrophes and spacing differ between what the model writes and what the chat shows.
+const loose = (value: string): string => value.toLowerCase().replace(/[‘’]/g, "'").replace(/\s+/g, ' ').trim();
+
+// An idea that opens with a question already in the chat, before a comma, "and" or "or", only adds detail to it.
+const extendsAsked = (said: string, idea: string): boolean =>
+  [...idea.matchAll(CLAUSE_BREAK)].some((match) => said.includes(`${loose(idea.slice(0, match.index))}?`));
+
+const freshIdeas = (ideas: unknown, { history }: MessageContext): string[] => {
+  const seen = inHistory(history);
+  const said = loose(history.map((turn) => turn.text).join(' '));
+  return (Array.isArray(ideas) ? ideas : [])
+    .map(text)
+    .filter((idea) => idea && !seen(idea) && !extendsAsked(said, idea))
+    .slice(0, UNDERSTAND_IDEAS_MAX);
+};
+
+const fullBatch = (fresh: string[]): boolean => fresh.length >= UNDERSTAND_IDEAS_MAX;
+
+const owedAfter = ({ capped, asked }: UnderstandReply, fresh: string[]): number =>
+  capped === true && fullBatch(fresh) && typeof asked === 'number' && Number.isFinite(asked)
+    ? Math.max(0, Math.min(Math.floor(asked), IDEAS_QUEUE_MAX) - fresh.length)
+    : 0;
+
+// Waited for only when a fixed line is needed; English when there's no language or it can't be translated.
+const copyIn = async (language: string): Promise<ChatCopy> =>
+  (language && (await chatCopy(language).catch(() => null))) || CHAT_COPY;
+
+const leadFor = async (reply: UnderstandReply, fresh: string[], language: string): Promise<string> => {
+  const { lead, ideas, capped } = reply;
+  const owed = owedAfter(reply, fresh);
+  if (owed > 0)
+    return fillCopy((await copyIn(language)).ideasBatchLead, { next: Math.min(owed, UNDERSTAND_IDEAS_MAX) });
+  if (capped === true && fullBatch(fresh)) return text(lead) || (await copyIn(language)).ideasCappedLead;
+  return Array.isArray(ideas) && ideas.map(text).filter(Boolean).length === fresh.length ? text(lead) : '';
+};
+
+const situationReply = async (
+  reply: UnderstandReply,
+  ideas: string[],
+  language = '',
+  { first = [], ideaFiles = {} }: { first?: string[]; ideaFiles?: Record<string, string[]> } = {},
+): Promise<UnderstoodMessage> => {
+  const more = owedAfter(reply, ideas);
+  const lead = await leadFor(reply, ideas, language);
+  const shown = [...first.filter((idea) => !ideas.includes(idea) && ideaFiles[idea]?.length), ...ideas];
+  const kept = Object.fromEntries(Object.entries(ideaFiles).filter(([idea]) => shown.includes(idea)));
+  return {
+    intent: MESSAGE_INTENT.situation,
+    lead,
+    ideas: shown,
+    ...(more > 0 && { more }),
+    ...(Object.keys(kept).length > 0 && { ideaFiles: kept }),
+  };
+};
+
+const withIdeaTexts = (reply: UnderstandReply): UnderstandReply => {
+  if (!Array.isArray(reply.ideas) || !reply.ideas.some((idea) => typeof idea === 'object' && idea !== null))
+    return reply;
+  const ideas = reply.ideas as { text?: unknown; files?: unknown }[];
+  return {
+    ...reply,
+    ideas: ideas.map((idea) => (typeof idea === 'string' ? idea : idea?.text)),
+    idea_files: ideas.map((idea) => (typeof idea === 'object' && idea !== null ? idea.files : [])),
+  };
+};
+
+const withActionIntent = (reply: UnderstandReply): UnderstandReply => {
+  const { kind } = (reply.action ?? {}) as ActionReply;
+  const kindAsIntent =
+    typeof kind === 'string' && reply.intent === kind && Object.values<string>(CHAT_ACTION).includes(kind);
+  return kindAsIntent ? { ...reply, intent: MESSAGE_INTENT.action } : reply;
+};
+
+const ideaFilesOf = (
+  { ideas, idea_files: named }: UnderstandReply,
+  known: (value: unknown) => string[],
+): Record<string, string[]> =>
+  Object.fromEntries(
+    (Array.isArray(ideas) ? ideas : []).flatMap((idea, index) => {
+      const files = known(Array.isArray(named) ? named[index] : []);
+      return text(idea) && files.length > 0 ? [[text(idea), files]] : [];
+    }),
+  );
+
+const attachedFilesOf =
+  (attached: string[]) =>
+  (value: unknown): string[] => [
+    ...new Set((Array.isArray(value) ? value : []).map(text).filter((name) => attached.includes(name))),
+  ];
+
+// The model names questions by their text; any it didn't take from the history is made up, so it's dropped.
+const chatAction = (value: unknown, { history }: MessageContext): ChatAction | null => {
+  const { kind, questions, question, text: wording, edits, email, name } = (value ?? {}) as ActionReply;
+  const seen = inHistory(history);
+  const named = (Array.isArray(questions) ? questions : []).map(text).filter((item) => item && seen(item));
+  switch (kind) {
+    case CHAT_ACTION.add:
+    case CHAT_ACTION.remove:
+    case CHAT_ACTION.resend:
+    case CHAT_ACTION.cancel:
+      return named.length > 0 ? { kind, questions: named } : null;
+    case CHAT_ACTION.edit: {
+      const many = (Array.isArray(edits) ? edits : [])
+        .map((edit: ActionReply) => ({
+          question: text(edit?.question),
+          text: text(edit?.text).slice(0, QUESTION_MAX_LENGTH),
+        }))
+        .filter((edit) => edit.text && edit.question && seen(edit.question));
+      if (many.length > 1) return { kind, question: many[0].question, text: many[0].text, edits: many };
+      const [only] = many;
+      const reworded = text(wording).slice(0, QUESTION_MAX_LENGTH) || only?.text || '';
+      const current = text(question) || only?.question || '';
+      return reworded ? { kind, question: seen(current) ? current : '', text: reworded } : null;
+    }
+    case CHAT_ACTION.finish:
+    case CHAT_ACTION.show:
+      return { kind };
+    case CHAT_ACTION.subject: {
+      const address = text(email).toLowerCase();
+      if (!EMAIL_PATTERN.test(address)) return null;
+      return { kind, email: address, ...(text(name) && { name: text(name) }) };
+    }
+    default:
+      return null;
+  }
+};
+
+// Only an address MESSAGE itself spells out counts, so a guess from HISTORY never picks who gets the questions.
+const recipientOf = (value: unknown, { message }: MessageContext): string => {
+  const email = text(value).toLowerCase();
+  return EMAIL_PATTERN.test(email) && message.toLowerCase().includes(email) ? email : '';
+};
+
+const recipientsOf = ({ recipient, others }: UnderstandReply, context: MessageContext): string[] => {
+  const named = [recipient, ...(Array.isArray(others) ? others : [])].map((value) => recipientOf(value, context));
+  return [...new Set(named.filter(Boolean))];
+};
+
+const sharedFilesOf = (value: unknown, { history }: MessageContext): string[] => {
+  const shared = history
+    .filter((turn) => turn.from === 'asker' && turn.text.startsWith(SHARED_FILES_LEAD))
+    .map((turn) => turn.text);
+  const named = (Array.isArray(value) ? value : [])
+    .map(text)
+    .filter((name) => name && shared.some((line) => line.includes(name)));
+  return [...new Set(named)];
+};
+
+const ownWords = (value: string, { message, history }: MessageContext): boolean =>
+  comparable(message).includes(comparable(value)) || inHistory(history)(value);
+
+// "Add" naming questions GTP never offered means the questioner wrote new ones, so they're asked as questions.
+const writtenQuestion = (value: unknown, { history, message }: MessageContext): string => {
+  const { kind, questions } = (value ?? {}) as ActionReply;
+  if (kind !== CHAT_ACTION.add || !Array.isArray(questions) || !/\p{L}/u.test(message)) return '';
+  const seen = inHistory(history);
+  return questions
+    .map(text)
+    .filter((item) => item && !seen(item))
+    .join(' ');
+};
+
+const classify = async (context: MessageContext): Promise<UnderstandReply | null> => {
+  try {
+    const reply = await new Gemini().chat({
+      model: GEMINI_MODEL,
+      feature: 'understand',
+      max_tokens: UNDERSTAND_MAX_TOKENS,
+      system: UNDERSTAND_PROMPT,
+      content: [context.askerProfile && `ASKER PROFILE: ${context.askerProfile}`, chatContent(context)]
+        .filter(Boolean)
+        .join('\n\n'),
+      json: true,
+    });
+    return withActionIntent(
+      withIdeaTexts(JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as UnderstandReply),
+    );
+  } catch (error) {
+    Logger.error('Understanding a chat message failed:', error);
+    return null;
+  }
+};
+
+const situationIdeas = async (
+  reply: UnderstandReply,
+  context: MessageContext,
+): Promise<{ ideas: string[]; ideaFiles: Record<string, string[]> }> => {
+  const known = (value: unknown) => sharedFilesOf(value, context);
+  const offered = (Array.isArray(reply.ideas) ? reply.ideas : []).map(text).filter(Boolean);
+  const wanted = Math.min(offered.length, UNDERSTAND_IDEAS_MAX);
+  const fresh = freshIdeas(offered, context);
+  if (fresh.length >= wanted) return { ideas: fresh, ideaFiles: ideaFilesOf(reply, known) };
+  const retry = await classify({ ...context, repeats: offered.filter((idea) => !fresh.includes(idea)) });
+  const more = retry?.intent === MESSAGE_INTENT.situation ? freshIdeas(retry.ideas, context) : [];
+  const added = more.filter((idea) => !fresh.some((kept) => comparable(kept) === comparable(idea)));
+  return {
+    ideas: [...fresh, ...added].slice(0, wanted),
+    ideaFiles: { ...ideaFilesOf(reply, known), ...(retry ? ideaFilesOf(retry, known) : {}) },
+  };
+};
+
+const ideasFromFiles = async (
+  context: MessageContext,
+): Promise<{ understood: UnderstoodMessage; recipients?: string[]; language?: string }> => {
+  if (!context.files.some(isReadableFile)) {
+    return { understood: { intent: MESSAGE_INTENT.help, answer: FILE_TYPE_UNREADABLE_ANSWER } };
+  }
+  try {
+    const earlier = context.shared ?? [];
+    const read = await readFilesForModel([...context.files, ...earlier]);
+    const reply = await askAboutFiles(read, (sections, files) =>
+      new Gemini().chat({
+        model: GEMINI_MODEL,
+        feature: 'file-ideas',
+        max_tokens: FILE_IDEAS_MAX_TOKENS,
+        system: FILE_IDEAS_PROMPT,
+        content: chatContent(context, sections.slice(0, context.files.length), sections.slice(context.files.length)),
+        files,
+        json: true,
+      }),
+    );
+    const parsed = withIdeaTexts(
+      JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as UnderstandReply,
+    );
+    const { lead, ideas } = parsed;
+    const recipients = recipientsOf(parsed, context);
+    const language = languageCode(parsed.language);
+    const question = text(parsed.question).slice(0, QUESTION_MAX_LENGTH);
+    const known = attachedFilesOf([...context.files, ...earlier].filter(isReadableFile).map((file) => file.name));
+    const named = known(parsed.question_files);
+    const files = named.length > 0 ? named : known(context.files.map((file) => file.name));
+    const questionFiles = [...context.files, ...earlier].filter(
+      (file) => isReadableFile(file) && files.includes(file.name),
+    );
+    const checked =
+      question && questionFiles.length > 0 ? hasUsableFiles(question, questionFiles) : Promise.resolve(true);
+    if (parsed.intent === MESSAGE_INTENT.question && question) {
+      const [sharpened, checkable] = await Promise.all([sharpenQuestion(question, files), checked]);
+      if (!checkable) {
+        return { understood: { intent: MESSAGE_INTENT.help, answer: FILE_UNREADABLE_ANSWER }, recipients, language };
+      }
+      const understood: UnderstoodMessage =
+        sharpened.kind === SHARPEN_KIND.offTopic
+          ? { intent: MESSAGE_INTENT.offTopic }
+          : { intent: MESSAGE_INTENT.question, question, sharpened, files };
+      return { understood, recipients, language };
+    }
+    const fresh = freshIdeas(ideas, context);
+    const checkable = await checked;
+    const whole = checkable ? freshIdeas([question], context) : [];
+    const ideaFiles = { ...ideaFilesOf(parsed, known), ...(whole[0] && { [whole[0]]: files }) };
+    if (fresh.length > 0 || whole.length > 0) {
+      const understood = await situationReply(parsed, fresh, language, { first: whole, ideaFiles });
+      return { understood, recipients, language };
+    }
+    return {
+      understood: {
+        intent: MESSAGE_INTENT.help,
+        answer: (checkable && text(lead).slice(0, HELP_ANSWER_MAX_LENGTH)) || FILE_UNREADABLE_ANSWER,
+      },
+      recipients,
+      language,
+    };
+  } catch (error) {
+    Logger.error('Reading shared files failed:', error);
+    return { understood: { intent: MESSAGE_INTENT.help, answer: FILE_UNREADABLE_ANSWER } };
+  }
+};
+
+const fixedReply = async (
+  language: string,
+  key: keyof typeof CHAT_COPY,
+  values: Record<string, string> = {},
+): Promise<UnderstoodMessage> => ({
+  intent: MESSAGE_INTENT.help,
+  answer: fillCopy((await copyIn(language))[key], values),
+});
+
+const replyTo = async (
+  reply: UnderstandReply | null,
+  context: MessageContext,
+  language: string,
+): Promise<UnderstoodMessage> => {
+  const answer = lines(reply?.answer).slice(0, HELP_ANSWER_MAX_LENGTH);
+
+  if (reply?.intent === MESSAGE_INTENT.offTopic) return { intent: MESSAGE_INTENT.offTopic, ...(answer && { answer }) };
+
+  if (reply?.intent === MESSAGE_INTENT.action) {
+    const action = chatAction(reply.action, context);
+    if (action) return { intent: MESSAGE_INTENT.action, action, answer };
+    const { kind, name } = (reply.action ?? {}) as ActionReply;
+    if (kind === CHAT_ACTION.subject) {
+      const first = text(name).split(/\s+/)[0];
+      return first ? fixedReply(language, 'emailNeededNamed', { name: first }) : fixedReply(language, 'emailNeeded');
+    }
+    const written = writtenQuestion(reply.action, context);
+    if (!written) return fixedReply(language, 'actionUnclear');
+    return replyTo({ intent: MESSAGE_INTENT.question, question: written }, context, language);
+  }
+
+  const answers = reply?.intent === MESSAGE_INTENT.help || reply?.intent === UNDERSTAND_CHAT_INTENT;
+  if (answers && answer) return { intent: MESSAGE_INTENT.help, answer };
+
+  if (reply?.intent === MESSAGE_INTENT.situation) {
+    const { ideas, ideaFiles } = await situationIdeas(reply, context);
+    if (ideas.length > 0) return situationReply(reply, ideas, language, { ideaFiles });
+    if (Array.isArray(reply.ideas) && reply.ideas.length > 0) return fixedReply(language, 'ideasExhausted');
+  }
+
+  const asked = text(reply?.question);
+  const question = asked && ownWords(asked, context) ? asked : text(context.message);
+  const listed = question.length > QUESTION_MAX_LENGTH ? listedQuestions(context.message) : [];
+  if (listed.length > 1)
+    return { intent: MESSAGE_INTENT.situation, lead: (await copyIn(language)).listedLead, ideas: listed };
+  // A pasted CV or long text is not a question; ask for one instead of showing a card the asker can't confirm.
+  if (question.length > QUESTION_MAX_LENGTH) return fixedReply(language, 'longMessage');
+  const files = sharedFilesOf(reply?.files, context);
+  const sharpened = await sharpenQuestion(question, files);
+  // An off-topic question would wait for an edit that never comes, so it gets the off-topic reply instead.
+  if (sharpened.kind === SHARPEN_KIND.offTopic) return { intent: MESSAGE_INTENT.offTopic };
+  return { intent: MESSAGE_INTENT.question, question, sharpened, ...(files.length > 0 && { files }) };
+};
+
+// aboutAsker stays server-side: it only tells the controller whether the message is worth saving to the asker's profile.
+// Several addresses send the same questions to each; "others" are the ones besides the person picked or named first.
+const withRecipient = async (understood: UnderstoodMessage, recipients: string[] = []): Promise<UnderstoodMessage> => {
+  const picked =
+    understood.intent === MESSAGE_INTENT.action && understood.action.kind === CHAT_ACTION.subject
+      ? understood.action.email
+      : '';
+  const [recipient = ''] = recipients;
+  const first = picked || recipient;
+  const everyone = [...new Set([first, ...recipients].filter(Boolean))];
+  const unreachable = (await Promise.all(everyone.map(undeliverableReason))).find(Boolean);
+  if (unreachable) return { intent: MESSAGE_INTENT.help, answer: unreachable };
+  const others = everyone.slice(1);
+  return {
+    ...understood,
+    ...(recipient && { recipient }),
+    ...(others.length > 0 && { others }),
+  };
+};
+
+export const understandMessage = async (
+  context: MessageContext,
+  loadShared: () => Promise<ChatFileInput[]> = async () => [],
+): Promise<{ understood: UnderstoodMessage; aboutAsker: boolean }> => {
+  if (context.files.length > 0) {
+    const { understood, recipients, language } = await ideasFromFiles({ ...context, shared: await loadShared() });
+    return {
+      understood: { ...(await withRecipient(understood, recipients)), ...(language && { language }) },
+      aboutAsker: false,
+    };
+  }
+  const reply = await classify(context);
+  if (!reply)
+    return { understood: { intent: MESSAGE_INTENT.help, answer: UNDERSTAND_FAILED_ANSWER }, aboutAsker: false };
+  const shared = reply.intent === MESSAGE_INTENT.situation ? await loadShared() : [];
+  if (shared.length > 0) {
+    const fromFiles = await ideasFromFiles({ ...context, files: shared, shared: [] });
+    if (fromFiles.understood.intent !== MESSAGE_INTENT.help) {
+      return {
+        understood: {
+          ...(await withRecipient(fromFiles.understood, fromFiles.recipients)),
+          ...(fromFiles.language && { language: fromFiles.language }),
+        },
+        aboutAsker: reply.aboutAsker === true,
+      };
+    }
+  }
+  const recipients = recipientsOf(reply, context);
+  const language = languageCode(reply.language);
+  const understood = await replyTo(reply, context, language);
+  return {
+    understood: { ...(await withRecipient(understood, recipients)), ...(language && { language }) },
+    aboutAsker: reply.aboutAsker === true,
+  };
+};

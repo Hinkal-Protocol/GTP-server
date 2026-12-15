@@ -1,0 +1,47 @@
+import { isSlackChannelLabel } from '@gtp/shared';
+import { hashObject } from '@/functions/crypto/hash';
+import type { RawEvidenceItem, WorkItem } from '@/types';
+import { addressOf } from '@/functions/utils';
+import { EVIDENCE_SOURCE_IDS } from '@/constants';
+import { withSenderSignals } from './senders';
+
+// A Slack channel message from someone else is written to the channel, not to the subject.
+const receivedBy = (item: WorkItem, subjectEmail: string): string[] =>
+  item.provider === 'slack' && isSlackChannelLabel(item.title) ? [item.title] : [subjectEmail];
+
+const toRawItem = (item: WorkItem, subjectEmail: string, ownAddresses: Set<string>): RawEvidenceItem => {
+  const participants = item.participants.map((participant) =>
+    ownAddresses.has(addressOf(participant)) ? subjectEmail : participant,
+  );
+  const content = {
+    subject: item.title,
+    body: item.body,
+    from: item.direction === 'authored' ? subjectEmail : participants[0],
+    to: item.direction === 'authored' ? participants : receivedBy(item, subjectEmail),
+    participants,
+    date: item.at,
+  };
+
+  return {
+    id: item.id,
+    ...(item.thread && { thread: item.thread }),
+    ...(item.file && { file: item.file }),
+    provenance: {
+      source: EVIDENCE_SOURCE_IDS[item.provider],
+      source_account: subjectEmail,
+      timestamp: item.at,
+      content_hash: hashObject(content),
+    },
+    content,
+  };
+};
+
+// `ownEmails` are the mailboxes the browser read; together with the subject's own address they are "the subject".
+export const collect = (items: WorkItem[], subjectEmail: string, ownEmails: string[]): RawEvidenceItem[] => {
+  const ownAddresses = new Set([subjectEmail, ...ownEmails].map(addressOf).filter(Boolean));
+  return withSenderSignals(
+    items.map((item) => toRawItem(item, subjectEmail, ownAddresses)),
+    items,
+    ownAddresses,
+  );
+};

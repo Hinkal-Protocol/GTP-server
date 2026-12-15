@@ -1,0 +1,99 @@
+import {
+  type InboxRequest,
+  type RequestFileMeta,
+  type RequestQuestion,
+  type SentRequest,
+  type Team,
+} from '@gtp/shared';
+import { answerResultUrl, resultUrl } from '@/functions/http';
+import type { QuestionRecord, RequestDocument } from '@/types';
+import { methodCardFor } from '../verification/policy/method-cards';
+import { checkStatusOf } from './check-state';
+import { askerWording } from './requests';
+
+const fileView = ({ fileId, name, mimeType, size, sha256 }: RequestFileMeta): RequestFileMeta => ({
+  fileId,
+  name,
+  mimeType,
+  size,
+  sha256,
+});
+
+// The subject reads the restated question and sees their own check; the asker reads their own wording.
+export const requestQuestionView = (
+  request: Pick<RequestDocument, 'requestId'>,
+  question: QuestionRecord,
+  asSubject: boolean,
+  owner = true,
+): RequestQuestion => ({
+  questionId: question.questionId,
+  question: asSubject ? question.predicate.question : askerWording(question),
+  ...(owner && question.document && { files: question.document.files.map(fileView) }),
+  method: methodCardFor(),
+  decision: question.decision,
+  declineNote: question.declineNote ?? null,
+  comment: question.comment
+    ? {
+        text: question.comment.text,
+        addedAt: question.comment.addedAt.toISOString(),
+        editedAt: question.comment.editedAt?.toISOString() ?? null,
+      }
+    : null,
+  artifact: question.artifact ?? null,
+  proofUrl: question.artifact ? answerResultUrl(request.requestId, question.questionId) : null,
+  isPublic: question.isPublic,
+  shares: owner
+    ? (question.shares ?? []).map((share) => ({
+        email: share.email,
+        state: share.state,
+        requestedAt: share.requestedAt.toISOString(),
+      }))
+    : undefined,
+  check: asSubject ? checkStatusOf(question) : null,
+  addedAt: question.addedAt?.toISOString() ?? null,
+});
+
+// The same view getRequestForSubject gives its owner, so a chat can render straight from the side panel lists.
+const listedRequestView = (row: RequestDocument, asSubject: boolean, subjectName: string) => ({
+  requestId: row.requestId,
+  teamId: row.teamId ?? null,
+  requesterName: row.requesterName,
+  requesterEmail: row.requesterEmail,
+  subjectName,
+  subjectEmail: row.subjectEmail,
+  status: row.status,
+  questions: row.questions.map((question) => requestQuestionView(row, question, asSubject)),
+  proofUrl: row.questions.some((question) => question.artifact) ? resultUrl(row.requestId) : null,
+  createdAt: row.createdAt.toISOString(),
+  decidedAt: row.decidedAt?.toISOString() ?? null,
+  cancelledAt: row.cancelledAt?.toISOString() ?? null,
+  activityAt: row.activityAt.toISOString(),
+  isSubject: asSubject,
+  isRequester: !asSubject,
+  ...(row.language && { language: row.language }),
+});
+
+// A team's answer is unread for each member until that member opens it.
+const answerUnseenBy = (row: RequestDocument, viewer: string): boolean =>
+  row.answerUnseen && (!row.teamId || !(row.answerSeenBy ?? []).includes(viewer));
+
+export const sentRequestView = (row: RequestDocument, subjectName: string, viewer: string): SentRequest => ({
+  ...listedRequestView(row, false, subjectName),
+  chat: row.chat ?? [],
+  unseen: answerUnseenBy(row, viewer.toLowerCase()),
+  title: row.askerTitle ?? null,
+});
+
+export const inboxRequestView = (
+  row: RequestDocument,
+  subjectName: string,
+  firstFromAsker: boolean,
+  askerTeam: Pick<Team, 'name' | 'picture'> | null,
+): InboxRequest => ({
+  ...listedRequestView(row, true, subjectName),
+  askerTeamName: askerTeam?.name ?? null,
+  askerTeamPicture: askerTeam?.picture ?? null,
+  unseen: row.questionUnseen,
+  title: row.subjectTitle ?? null,
+  firstFromAsker,
+});

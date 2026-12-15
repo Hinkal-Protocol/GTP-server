@@ -1,0 +1,55 @@
+import type { PAY_AS_YOU_GO, PLAN_PRICE_USD } from '../constants/billing.constants';
+
+export type PaidPlan = keyof typeof PLAN_PRICE_USD;
+
+export type CheckoutKind = PaidPlan | typeof PAY_AS_YOU_GO;
+
+export interface CheckoutRequest {
+  kind: CheckoutKind;
+  limitUsd?: number;
+}
+
+export interface CheckoutStart {
+  clientSecret: string;
+}
+
+export interface CheckoutResult {
+  status: string;
+  kind: CheckoutKind;
+  teamId: string | null;
+}
+
+export interface PortalLink {
+  url: string;
+}
+
+export interface PaygRequest {
+  limitUsd: number;
+}
+
+export interface PortalRequest {
+  plan: PaidPlan | null;
+  team?: boolean;
+  card?: boolean;
+}
+
+export interface BillingCard {
+  brand: string;
+  last4: string | null;
+  expMonth: number | null;
+  expYear: number | null;
+}
+
+export interface BillingInvoice {
+  id: string;
+  paidAt: string;
+  plan: PaidPlan | null;
+  payAsYouGo: boolean;
+  amount: number;
+  currency: string;
+}
+
+export interface BillingDetails {
+  card: BillingCard | null;
+  invoices: BillingInvoice[];
+}

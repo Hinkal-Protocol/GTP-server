@@ -1,0 +1,45 @@
+import type { BillingCard, BillingDetails, BillingInvoice } from '@gtp/shared';
+import type Stripe from 'stripe';
+import { BILLING_INVOICES_SHOWN, STRIPE_LIST_MAX } from '@/constants';
+import { peekBalance } from '@/services/usage/balances';
+import { defaultPaymentMethodOf } from './cards';
+import { paygPriceId, planOfPrice } from './prices';
+import { stripe } from './stripe';
+
+const cardOf = (method: Stripe.PaymentMethod | null): BillingCard | null => {
+  if (!method) return null;
+  if (!method.card) return { brand: method.type, last4: null, expMonth: null, expYear: null };
+  const { brand, last4, exp_month: expMonth, exp_year: expYear } = method.card;
+  return { brand, last4, expMonth, expYear };
+};
+
+const priceOfInvoice = ({ lines }: Stripe.Invoice): string | null => {
+  const [biggest] = [...lines.data].sort((a, b) => b.amount - a.amount);
+  const price = biggest?.pricing?.price_details?.price;
+  return (typeof price === 'string' ? price : price?.id) ?? null;
+};
+
+const invoiceOf = async (invoice: Stripe.Invoice): Promise<BillingInvoice> => {
+  const priceId = priceOfInvoice(invoice);
+  return {
+    id: invoice.id,
+    paidAt: new Date((invoice.status_transitions.paid_at ?? invoice.created) * 1000).toISOString(),
+    plan: priceId ? await planOfPrice(priceId) : null,
+    payAsYouGo: priceId !== null && priceId === (await paygPriceId()),
+    amount: invoice.amount_paid / 100,
+    currency: invoice.currency,
+  };
+};
+
+export const billingDetailsFor = async (email: string): Promise<BillingDetails> => {
+  const { stripeCustomerId, subscriptionId, paygSubscriptionId } = await peekBalance(email);
+  if (!stripeCustomerId) return { card: null, invoices: [] };
+  const [card, invoices] = await Promise.all([
+    defaultPaymentMethodOf(stripeCustomerId, [subscriptionId, paygSubscriptionId]),
+    stripe.invoices.list({ customer: stripeCustomerId, status: 'paid', limit: STRIPE_LIST_MAX }),
+  ]);
+  const charged = invoices.data
+    .filter(({ amount_paid: amountPaid }) => amountPaid > 0)
+    .slice(0, BILLING_INVOICES_SHOWN);
+  return { card: cardOf(card), invoices: await Promise.all(charged.map(invoiceOf)) };
+};

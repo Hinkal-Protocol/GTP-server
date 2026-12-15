@@ -1,0 +1,443 @@
+import {
+  type CheckDepth,
+  isSlackChannelLabel,
+  mapWithConcurrency,
+  SLACK_MIN_MESSAGE_LENGTH,
+  SLACK_SUBJECT_MENTION,
+} from '@gtp/shared';
+import { hashObject, sha256 } from '@/functions/crypto/hash';
+import type {
+  AskerIdentity,
+  EventBearing,
+  EventOriginator,
+  EvidenceEvent,
+  ExtractionResult,
+  GeminiDetails,
+  RawEvidenceItem,
+} from '@/types';
+import { Gemini } from '@/API';
+import { addressOf, Logger } from '@/functions/utils';
+import {
+  ATTACHMENT_ID_MARK,
+  BODY_MAX_LENGTH,
+  CORROBORATION_LIFT,
+  DEFAULT_EXTRACTED_CONFIDENCE,
+  EVENT_BEARINGS,
+  EVENT_ID_LENGTH,
+  EVENT_ORIGINATORS,
+  EVENT_TYPES,
+  EXTRACTION_BATCH_SIZE,
+  EXTRACTION_CONCURRENCY,
+  EXTRACTION_FILE_BATCH_SIZE,
+  EXTRACTION_GROUP_MAX,
+  EXTRACTION_MAX_TOKENS,
+  EXTRACTION_MIN_BODY_LENGTH,
+  EXTRACTION_READ_DETAIL,
+  extractionPrompt,
+  GEMINI_MODEL,
+  HEURISTIC_CONFIDENCE,
+  ISO_DATE_LENGTH,
+  NAME_TOKEN_MIN_LENGTH,
+  QUOTE_MATCH_LENGTH,
+  QUOTE_MATCH_MIN_LENGTH,
+} from '@/constants';
+import { excludedLine } from '../policy/privacy';
+import { senderPayloadOf } from './senders';
+
+const MIN_LABEL_LENGTH = 3;
+
+// One identity per person: prefer an address from the item itself, since the model may return a bare name.
+const counterpartyOf = (item: RawEvidenceItem, subjectId: string, named?: unknown): string | null => {
+  const subject = addressOf(subjectId);
+  const others = [item.content.from, ...(item.content.to ?? item.content.participants ?? [])]
+    .filter((participant): participant is string => Boolean(participant))
+    .filter((participant) => !isSlackChannelLabel(participant))
+    .filter((participant) => addressOf(participant) !== subject);
+  const label = typeof named === 'string' ? named.trim().toLowerCase() : '';
+  const matched =
+    label.length >= MIN_LABEL_LENGTH && others.find((participant) => participant.toLowerCase().includes(label));
+  if (matched) return addressOf(matched);
+  if (label.includes('@')) return addressOf(label);
+  return others[0] ? addressOf(others[0]) : null;
+};
+
+const displayNameOf = (participant: string): string => {
+  const open = participant.indexOf('<');
+  return open > 0 ? participant.slice(0, open).trim().replace(/^"|"$/g, '').toLowerCase() : '';
+};
+
+const nameTokensOf = (text: string): string[] =>
+  text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => token.length >= NAME_TOKEN_MIN_LENGTH);
+
+const isSenderNamed = (item: RawEvidenceItem, named: unknown): boolean => {
+  const label = typeof named === 'string' ? named.trim().toLowerCase() : '';
+  const from = item.content.from?.toLowerCase() ?? '';
+  if (!item.sender || !from || item.id.includes(ATTACHMENT_ID_MARK) || label.length < MIN_LABEL_LENGTH) return false;
+  if (label.includes('@')) return addressOf(label) === item.sender.address;
+  const labelTokens = nameTokensOf(label);
+  const nameTokens = nameTokensOf(displayNameOf(from));
+  const senderTokens = new Set([...nameTokens, ...nameTokensOf(item.sender.address.split('@')[0])]);
+  return (
+    (labelTokens.length > 0 && labelTokens.every((token) => senderTokens.has(token))) ||
+    (nameTokens.length > 0 && nameTokens.every((token) => labelTokens.includes(token)))
+  );
+};
+
+const heuristicEvents = (items: RawEvidenceItem[], subjectId: string): EvidenceEvent[] => {
+  const KEYWORDS: Array<[RegExp, EvidenceEvent['event_type'], string]> = [
+    [
+      /\b(deploy|refactor|backend|frontend|api|pull request|code review|migration|release|sprint|architecture)\b/i,
+      'PROFESSIONAL_ACTIVITY',
+      'software_engineering',
+    ],
+    [
+      /\b(offer letter|start date|joining|onboarding|welcome to the team|contract of employment)\b/i,
+      'EMPLOYMENT',
+      'employment',
+    ],
+    [/\b(thanks for|thank you for|really helped|appreciate your)\b/i, 'VALUE_CREATED', 'value'],
+    [/\b(connecting you|introducing you|intro:|let me introduce)\b/i, 'INTRODUCTION', 'introduction'],
+    [/\b(i'?ll|i will|i can) (send|do|get|have|finish|ship|review)\b/i, 'COMMITMENT', 'commitment'],
+    [/\b(done|shipped|sent it over|as promised|completed|delivered)\b/i, 'COMMITMENT_FULFILLED', 'commitment'],
+    [/\b(could you|can you|would you mind|asking for your help|need your)\b/i, 'REQUEST', 'request'],
+    [/\b(invoice|payment|paid|salary|wire transfer)\b/i, 'PAYMENT', 'payment'],
+  ];
+
+  const events: EvidenceEvent[] = [];
+  for (const item of items) {
+    const text = `${item.content.subject ?? ''}\n${item.content.body}`;
+    let ordinal = 0;
+    for (const [re, type, topic] of KEYWORDS) {
+      if (ordinal >= 2) break;
+      const match = text.match(re);
+      if (match) {
+        const outbound = !item.content.from || item.content.from === subjectId;
+        const counterparty = counterpartyOf(item, subjectId);
+        const id = sha256(`${item.id}:${ordinal}`).slice(0, EVENT_ID_LENGTH);
+        ordinal += 1;
+        events.push({
+          id,
+          subject_id: subjectId,
+          counterparty_id: counterparty,
+          counterparty_role: null,
+          direction: outbound ? 'outbound' : 'inbound',
+          event_type: type,
+          topic,
+          role: null,
+          organization: null,
+          start_date: item.content.date.slice(0, ISO_DATE_LENGTH),
+          end_date: null,
+          timestamp: item.content.date,
+          confidence: HEURISTIC_CONFIDENCE,
+          rationale: `Matched "${match[0]}" in ${item.provenance.source}.`,
+          source_commitment: item.provenance.content_hash,
+          source: item.provenance.source,
+          corroboration_count: 1,
+        });
+      }
+    }
+  }
+  return events;
+};
+
+// Words that identify the subject in text: each part of their names ("Jane", "Roe"), their address and the
+// Slack mention marker.
+const subjectTokensOf = (subjectId: string, subjectNames: string[]): string[] => [
+  ...new Set([
+    ...subjectNames
+      .flatMap((name) => name.toLowerCase().split(/[\s._-]+/))
+      .filter((token) => token.length >= NAME_TOKEN_MIN_LENGTH),
+    subjectId.toLowerCase(),
+    SLACK_SUBJECT_MENTION.toLowerCase(),
+  ]),
+];
+
+const mentions = (text: string, tokens: string[]): boolean =>
+  tokens.some((token) =>
+    new RegExp(`(^|[^\\p{L}\\p{N}])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(
+      text,
+    ),
+  );
+
+const indentOf = (line: string): number => line.length - line.trimStart().length;
+
+// Notes are markdown and the model drops "**", "#", curly quotes and dash styles when it copies a line.
+const comparable = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[*_`#>~]/g, '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+// The line at `index` and the bullets it sits under: in notes, "- Animation issues (Sam)" owns the points below it.
+const lineWithParents = (lines: string[], index: number): string => {
+  const kept = [lines[index]];
+  let indent = indentOf(lines[index]);
+  for (let above = index - 1; above >= 0 && indent > 0; above -= 1) {
+    if (lines[above].trim() && indentOf(lines[above]) < indent) {
+      kept.push(lines[above]);
+      indent = indentOf(lines[above]);
+    }
+  }
+  return kept.join('\n');
+};
+
+// Meeting notes hold everyone's words, and the model tends to credit a whole meeting to whoever recorded it. There a
+// fact is the subject's only when a line the model cites for it (its subject line or its quote), or the bullet that line
+// sits under, really is in the item and names them.
+const isTiedToSubject = (item: RawEvidenceItem, cited: Array<string | null>, tokens: string[]): boolean => {
+  if (item.provenance.source !== 'granola' || tokens.length <= 2) return true;
+
+  const lines = item.content.body.split('\n');
+  return cited.some((line) => {
+    const target = comparable(line ?? '').slice(0, QUOTE_MATCH_LENGTH);
+    if (target.length < QUOTE_MATCH_MIN_LENGTH) return false;
+    const index = lines.findIndex((entry) => comparable(entry).includes(target));
+    return index >= 0 && mentions(lineWithParents(lines, index), tokens);
+  });
+};
+
+const extractFromItems = async (
+  items: RawEvidenceItem[],
+  subjectId: string,
+  question: string,
+  asker: AskerIdentity | null,
+  subjectNames: string[],
+  exclusions: string,
+  system: string,
+  client: Gemini,
+): Promise<EvidenceEvent[]> => {
+  const files = items.flatMap((item) => (item.file ? [{ id: item.id, ...item.file }] : []));
+  const payload = items.map((i) => ({
+    id: i.id,
+    ...(i.thread && { thread: i.thread }),
+    ...(i.file && { file: i.file.name }),
+    source: i.provenance.source,
+    date: i.content.date,
+    from: i.content.from,
+    to: i.content.to,
+    participants: i.content.participants,
+    subject: i.content.subject,
+    ...(i.sender && { sender: senderPayloadOf(i.sender) }),
+    ...(i.participantDomains && { participant_domains: i.participantDomains }),
+    body: i.content.body.slice(0, BODY_MAX_LENGTH),
+  }));
+
+  // Usage: PDFs count as files; other attachments arrive as text items and count under their email's source
+  const read: GeminiDetails = { files: files.length };
+  for (const item of items.filter((entry) => !entry.file)) {
+    const key = EXTRACTION_READ_DETAIL[item.provenance.source];
+    read[key] = (read[key] ?? 0) + 1;
+  }
+
+  const text = await client.chat({
+    model: GEMINI_MODEL,
+    feature: 'extract',
+    details: read,
+    max_tokens: EXTRACTION_MAX_TOKENS,
+    system,
+    content: `QUESTION: ${question || '(none given)'}\nSUBJECT: ${subjectId}\nSUBJECT_NAMES: ${subjectNames.join('; ') || 'unknown'}\nASKER: ${asker ? `${asker.name} <${asker.email}>` : 'unknown'}${exclusions ? `\n${excludedLine(exclusions)}` : ''}${files.length ? `\nFILES (attached in this order): ${files.map((file) => file.id).join(', ')}` : ''}\n\nITEMS:\n${JSON.stringify(payload)}`,
+    ...(files.length > 0 && { files: files.map(({ mimeType, data }) => ({ mimeType, data })) }),
+    json: true,
+  });
+
+  if (!text.trim()) throw new Error('extraction returned no content');
+  const parsed = JSON.parse(text) as { events?: unknown };
+  if (!Array.isArray(parsed.events)) throw new Error('extraction returned no events array');
+  const raw = parsed.events as Array<Record<string, unknown>>;
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const tokens = subjectTokensOf(subjectId, subjectNames);
+
+  return raw.flatMap((r, idx) => {
+    const item = byId.get(String(r.item_id));
+    if (!item) return [];
+    const type = String(r.event_type) as EvidenceEvent['event_type'];
+    if (!EVENT_TYPES.includes(type)) return [];
+    const quote = r.quote ? String(r.quote) : null;
+    const subjectLine = r.subject_line ? String(r.subject_line) : null;
+    const outcomeContext = type === 'OUTCOME' && r.bearing === 'context';
+    if (!outcomeContext && !isTiedToSubject(item, [subjectLine, quote], tokens)) return [];
+    return [
+      {
+        id: sha256(`${item.id}:${idx}:${type}`).slice(0, EVENT_ID_LENGTH),
+        subject_id: subjectId,
+        counterparty_id: counterpartyOf(item, subjectId, r.counterparty),
+        counterparty_role: r.counterparty_role ? String(r.counterparty_role) : null,
+        counterparty_organization: r.counterparty_organization ? String(r.counterparty_organization) : null,
+        direction: !item.content.from || item.content.from === subjectId ? 'outbound' : 'inbound',
+        event_type: type,
+        topic: r.topic ? String(r.topic) : null,
+        role: r.role ? String(r.role) : null,
+        organization: r.organization ? String(r.organization) : null,
+        start_date: r.start_date ? String(r.start_date) : null,
+        end_date: r.end_date ? String(r.end_date) : null,
+        timestamp: item.content.date,
+        confidence: Math.max(0, Math.min(1, Number(r.confidence) || DEFAULT_EXTRACTED_CONFIDENCE)),
+        rationale: r.rationale ? String(r.rationale) : null,
+        source_item: r.source_item ? String(r.source_item) : null,
+        quote,
+        subject_line: subjectLine,
+        originator: EVENT_ORIGINATORS.includes(r.originator as EventOriginator)
+          ? (r.originator as EventOriginator)
+          : null,
+        establishes: r.establishes ? String(r.establishes) : null,
+        item: r.item ? String(r.item) : null,
+        bearing: EVENT_BEARINGS.includes(r.bearing as EventBearing) ? (r.bearing as EventBearing) : 'context',
+        sender_address: item.sender?.address ?? null,
+        counterparty_is_sender: isSenderNamed(item, r.counterparty),
+        source_commitment: item.provenance.content_hash,
+        source: item.provenance.source,
+        corroboration_count: 1,
+      } satisfies EvidenceEvent,
+    ];
+  });
+};
+
+// A failed batch (bad JSON, empty reply, output cut off) is retried as two halves rather than lost; a half that fails
+// again does not cost the other half its events.
+const extractBatch = async (
+  items: RawEvidenceItem[],
+  subjectId: string,
+  question: string,
+  asker: AskerIdentity | null,
+  subjectNames: string[],
+  exclusions: string,
+  system: string,
+  client: Gemini,
+): Promise<EvidenceEvent[]> => {
+  try {
+    return await extractFromItems(items, subjectId, question, asker, subjectNames, exclusions, system, client);
+  } catch (error) {
+    if (items.length < 2) throw error;
+    Logger.warn('extraction batch failed, retrying in halves');
+    const middle = Math.ceil(items.length / 2);
+    const halves = await Promise.allSettled(
+      [items.slice(0, middle), items.slice(middle)].map((half) =>
+        extractFromItems(half, subjectId, question, asker, subjectNames, exclusions, system, client),
+      ),
+    );
+    const kept = halves.flatMap((half) => (half.status === 'fulfilled' ? [half.value] : []));
+    if (!kept.length) throw error;
+    return kept.flat();
+  }
+};
+
+const chunksOf = <T>(items: T[], size: number): T[][] =>
+  Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+
+// Items of one thread or meeting go into the same batch, so a reply is read with what it answers and a meeting as a whole.
+// PDFs are read in small batches of their own, as each one is attached to the request.
+const batchesOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
+  const groups = new Map<string, RawEvidenceItem[]>();
+  for (const item of items.filter((entry) => !entry.file)) {
+    const key = item.thread ?? item.id;
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
+  }
+
+  const batches: RawEvidenceItem[][] = [];
+  let current: RawEvidenceItem[] = [];
+  for (const piece of [...groups.values()].flatMap((group) => chunksOf(group, EXTRACTION_GROUP_MAX))) {
+    if (current.length && current.length + piece.length > EXTRACTION_BATCH_SIZE) {
+      batches.push(current);
+      current = [];
+    }
+    current.push(...piece);
+  }
+  if (current.length) batches.push(current);
+
+  return [
+    ...batches,
+    ...chunksOf(
+      items.filter((item) => item.file),
+      EXTRACTION_FILE_BATCH_SIZE,
+    ),
+  ];
+};
+
+const isWorthReading = (item: RawEvidenceItem): boolean => {
+  if (item.file) return true;
+  const { length } = (item.content.body ?? '').trim();
+  return item.provenance.source === 'slack' ? length > SLACK_MIN_MESSAGE_LENGTH : length >= EXTRACTION_MIN_BODY_LENGTH;
+};
+
+export const extractEvents = async (
+  items: RawEvidenceItem[],
+  subjectId: string,
+  question = '',
+  asker: AskerIdentity | null = null,
+  subjectNames: string[] = [],
+  exclusions = '',
+  depth?: CheckDepth,
+): Promise<ExtractionResult> => {
+  try {
+    const client = new Gemini();
+    const system = extractionPrompt(depth);
+    const worthReading = items.filter(isWorthReading);
+
+    const batches = batchesOf(worthReading);
+    const settled = await mapWithConcurrency(batches, EXTRACTION_CONCURRENCY, (batch) =>
+      extractBatch(batch, subjectId, question, asker, subjectNames, exclusions, system, client),
+    );
+    if (!subjectNames.length) Logger.warn('[extract] no names found for the subject; meeting facts are not checked');
+
+    const failed = settled.filter((result) => result.status === 'rejected');
+    if (failed.length) Logger.warn(`${failed.length} extraction batches failed`);
+
+    const events = dedupe(settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])));
+
+    if (events.length === 0 && items.length > 0) {
+      Logger.warn(`extraction produced no events from ${worthReading.length} items; using heuristics`);
+      return { events: heuristicEvents(items, subjectId), usedFallback: true, itemsAnalyzed: items.length };
+    }
+
+    return { events, usedFallback: failed.length > 0, itemsAnalyzed: items.length };
+  } catch {
+    Logger.warn('extraction failed, using heuristics');
+    return { events: heuristicEvents(items, subjectId), usedFallback: true, itemsAnalyzed: items.length };
+  }
+};
+
+const voiceOf = (event: EvidenceEvent): string =>
+  event.direction === 'inbound' && event.originator !== 'subject'
+    ? (event.counterparty_id ?? event.source_commitment)
+    : 'subject';
+
+// Corroboration counts distinct voices behind the same fact: SUBJECT's own words are one voice, each other person another,
+// and someone relaying SUBJECT's own update is still SUBJECT's voice.
+// Only the same fact read twice from one item collapses; separate facts and items stay separate, with repeats from one
+// person adding no corroboration.
+export const dedupe = (events: EvidenceEvent[]): EvidenceEvent[] => {
+  const byKey = new Map<string, EvidenceEvent>();
+  for (const e of events) {
+    const key = hashObject({
+      item: e.source_commitment,
+      t: e.event_type,
+      topic: e.topic,
+      fact: e.quote ?? e.rationale,
+    });
+    if (!byKey.has(key)) byKey.set(key, { ...e, corroboration_count: 1 });
+  }
+
+  const merged = [...byKey.values()];
+  const voicesByFact = new Map<string, Set<string>>();
+  const factOf = (e: EvidenceEvent) =>
+    hashObject({ t: e.event_type, topic: e.topic, org: e.organization, dir: e.direction, d: e.start_date });
+  for (const e of merged) {
+    const fact = factOf(e);
+    voicesByFact.set(fact, (voicesByFact.get(fact) ?? new Set()).add(voiceOf(e)));
+  }
+  for (const e of merged) {
+    const voices = voicesByFact.get(factOf(e))?.size ?? 1;
+    e.corroboration_count = voices;
+    e.confidence = 1 - (1 - e.confidence) * (1 - CORROBORATION_LIFT) ** (voices - 1);
+  }
+  return merged.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+};
