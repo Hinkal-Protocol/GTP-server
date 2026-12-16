@@ -8,6 +8,7 @@ export const BREVO_BLOG_LIST_ID = 18;
 export const BREVO_BLOG_TEMPLATE_ID = 71;
 
 export const FROM_NAME = 'Global Trust Protocol';
+export const FROM_NAME_VIA = (name: string): string => `${name} via GTP`;
 export const EMAIL_THREAD_HEADER = 'X-Entity-Ref-ID';
 
 export const MAIL_ERROR_EVENT = 'error';

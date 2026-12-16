@@ -47,7 +47,7 @@ const firstAskContent = (found: RequestDocument, reader: string, sender: EmailPe
       sender,
       title: `${first} has ${count} questions for you`,
       paragraphs: [
-        `Give ${reader} verified answers and keep your emails, messages and files private. Connect an account like Gmail or Slack. For each question, ${reader} gets only a short answer and what backs it up.`,
+        `${first} asked you ${count} questions on GTP. You decide, one by one, whether to answer. For each one you answer, ${reader} gets only a short answer and what backs it up, never your emails, messages or files.`,
       ],
       cta: { label: `See ${first}’s questions`, url },
     };
@@ -58,7 +58,7 @@ const firstAskContent = (found: RequestDocument, reader: string, sender: EmailPe
     sender,
     title: `${first} has a question for you`,
     paragraphs: [
-      `Give ${reader} a verified answer and keep your emails, messages and files private. Connect an account like Gmail or Slack. ${reader} gets only a short answer and what backs it up.`,
+      `${first} asked you a question on GTP. You decide whether to answer. If you do, ${reader} gets only a short answer and what backs it up, never your emails, messages or files.`,
     ],
     cta: { label: `See ${first}’s question`, url },
   };
@@ -73,7 +73,7 @@ const followUpContent = (found: RequestDocument, reader: string, sender: EmailPe
     sender,
     title: several ? `${count} follow-up questions from ${first}` : `A follow-up from ${first}`,
     paragraphs: [
-      `It works like last time. Connect an account, GTP checks it, ${reader} gets only the ${several ? 'answers' : 'answer'}.`,
+      `It works like last time. You decide whether to answer, and ${reader} gets only the ${several ? 'answers' : 'answer'}, never your emails, messages or files.`,
     ],
     cta: { label: several ? 'See the follow-ups' : 'See the follow-up', url },
     note: `The link works for ${REQUEST_INVITE_TTL_DAYS} days.`,
@@ -96,7 +96,7 @@ export const sendInviteEmail = async (found: RequestDocument, followUp: boolean)
     const content = followUp
       ? followUpContent(found, reader, sender, inviteUrl(token))
       : firstAskContent(found, reader, sender, inviteUrl(token));
-    await sendEmail(found.subjectEmail, `${asker} has ${what} for you`, content);
+    await sendEmail(found.subjectEmail, `${asker} has ${what} for you`, content, found.requesterName);
   } catch (error) {
     Logger.error('invite email failed:', error);
   }
@@ -117,13 +117,18 @@ export const sendAddedQuestionEmail = async (found: RequestDocument, count = 1):
 
   try {
     const token = await issueInviteToken(found.requestId);
-    await sendEmail(found.subjectEmail, `${asker} added ${what} for you`, {
-      preheader: `${waitingWith(count)} with the ones ${first} sent earlier.`,
-      title: `${first} added ${what}`,
-      paragraphs: [`${several ? 'They sit' : 'It sits'} with the questions ${first} sent you earlier.`],
-      cta: { label: `See all of ${first}’s questions`, url: inviteUrl(token) },
-      note: `Same deal: ${resultReaderOf(found, team)} sees only the answers.`,
-    });
+    await sendEmail(
+      found.subjectEmail,
+      `${asker} added ${what} for you`,
+      {
+        preheader: `${waitingWith(count)} with the ones ${first} sent earlier.`,
+        title: `${first} added ${what}`,
+        paragraphs: [`${several ? 'They sit' : 'It sits'} with the questions ${first} sent you earlier.`],
+        cta: { label: `See all of ${first}’s questions`, url: inviteUrl(token) },
+        note: `Same deal: ${resultReaderOf(found, team)} sees only the answers.`,
+      },
+      found.requesterName,
+    );
   } catch (error) {
     Logger.error('added question email failed:', error);
   }
@@ -268,16 +273,21 @@ export const sendShareApprovedEmail = async (
     const name = await subjectNameOf(found);
     const first = firstNameOf(name);
     const shared = `${found.requesterName} shared an answer about ${name}`;
-    await sendEmail(email, shared, {
-      preheader: `${first} approved it. You’ll see the answer, not the data behind it.`,
-      cover: true,
-      title: shared,
-      paragraphs: [`${first} approved sharing it with you.`],
-      box: [{ person: await subjectPersonOf(found, name) }],
-      closing: `GTP checked ${first}’s accounts privately. You see the answer, not the data behind it.`,
-      cta: { label: 'See the answer', url: answerResultUrl(found.requestId, question.questionId) },
-      note: `Sign in with ${email} to open it.`,
-    });
+    await sendEmail(
+      email,
+      shared,
+      {
+        preheader: `${first} approved it. You’ll see the answer, not the data behind it.`,
+        cover: true,
+        title: shared,
+        paragraphs: [`${first} approved sharing it with you.`],
+        box: [{ person: await subjectPersonOf(found, name) }],
+        closing: `GTP checked ${first}’s accounts privately. You see the answer, not the data behind it.`,
+        cta: { label: 'See the answer', url: answerResultUrl(found.requestId, question.questionId) },
+        note: `Sign in with ${email} to open it.`,
+      },
+      found.requesterName,
+    );
   } catch (error) {
     Logger.error('share approved email failed:', error);
   }

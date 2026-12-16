@@ -7,7 +7,6 @@ import {
   BREVO_ENDPOINT,
   BREVO_EVENTS_ENDPOINT,
   EMAIL_THREAD_HEADER,
-  FROM_NAME,
   MAIL_ERROR_EVENT,
   MAIL_EVENT_CHECK_LIMIT,
   MAIL_NOT_DELIVERED,
@@ -15,7 +14,13 @@ import {
 } from '@/constants';
 
 export class BrevoEmailService {
-  async sendOne(recipientEmail: string, subject: string, htmlContent: string, textContent: string): Promise<void> {
+  async sendOne(
+    recipientEmail: string,
+    subject: string,
+    htmlContent: string,
+    textContent: string,
+    fromName: string,
+  ): Promise<void> {
     const response = await fetch(BREVO_ENDPOINT, {
       method: 'POST',
       headers: {
@@ -24,7 +29,7 @@ export class BrevoEmailService {
         accept: 'application/json',
       },
       body: JSON.stringify({
-        sender: { email: FROM_EMAIL, name: FROM_NAME },
+        sender: { email: FROM_EMAIL, name: fromName },
         to: [{ email: recipientEmail }],
         subject,
         htmlContent,

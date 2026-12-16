@@ -38,7 +38,7 @@ const waitlistInviteContent = (joinedAt: Date | null, cta: EmailCta): EmailConte
 export const sendAccessInviteEmail = async (to: string, url: string, inviter: AccessInviter | null): Promise<void> => {
   const cta = { label: 'Join GTP', url };
   if (inviter) {
-    await sendEmail(to, `${inviter.name} invited you to GTP`, memberInviteContent(inviter, cta));
+    await sendEmail(to, `${inviter.name} invited you to GTP`, memberInviteContent(inviter, cta), inviter.name);
     return;
   }
 
