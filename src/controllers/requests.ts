@@ -45,7 +45,6 @@ import {
 import { deleteShareImage } from '@/API';
 import { PredicateUnavailableError } from '@/errors';
 import { sha256 } from '@/functions/crypto/hash';
-import { answerResultUrl, resultUrl } from '@/functions/http';
 import { undeliverableReason } from '@/functions/mail';
 import { chatFiles, fileIdsOf, Logger, nameFromEmail } from '@/functions/utils';
 import { requireSession, sessionFromRequest } from '@/middlewares/requireSession';
@@ -541,7 +540,6 @@ const sendRequestView = async (req: Request, res: Response, requestId: string, q
         subjectCharacter: await subjectCharacterOf(found),
         status: found.status,
         questions: [requestQuestionView(found, shared, false, false)],
-        proofUrl: answerResultUrl(found.requestId, shared.questionId),
         createdAt: found.createdAt,
         publicView: true,
         ...(found.language && { language: found.language }),
@@ -569,7 +567,6 @@ const sendRequestView = async (req: Request, res: Response, requestId: string, q
       subjectEmail: found.subjectEmail,
       status: found.status,
       questions: found.questions.map((question) => requestQuestionView(found, question, isSubject)),
-      proofUrl: found.questions.some((question) => question.artifact) ? resultUrl(found.requestId) : null,
       createdAt: found.createdAt,
       decidedAt: found.decidedAt,
       cancelledAt: found.cancelledAt,

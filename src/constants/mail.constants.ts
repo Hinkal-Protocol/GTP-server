@@ -51,10 +51,15 @@ export const EMAIL_IMAGES = {
 export const EMAIL_SOCIALS = [
   {
     label: 'LinkedIn',
-    url: 'https://www.linkedin.com/company/global-trust-protocol/',
+    url: 'https://www.linkedin.com/company/askgtp/',
     icon: `${EMAIL_IMAGES_URL}/linkedin.png`,
   },
-  { label: 'YouTube', url: 'https://www.youtube.com/@GlobalTrustProtocol', icon: `${EMAIL_IMAGES_URL}/youtube.png` },
+  {
+    label: 'YouTube',
+    url: 'https://www.youtube.com/channel/UC0o-thOwO2MvOWvov9r_gsQ',
+    icon: `${EMAIL_IMAGES_URL}/youtube.png`,
+  },
+  { label: 'Instagram', url: 'https://www.instagram.com/askgtp_/', icon: `${EMAIL_IMAGES_URL}/instagram.png` },
   { label: 'TikTok', url: 'https://www.tiktok.com/@globaltrustprotocol', icon: `${EMAIL_IMAGES_URL}/tiktok.png` },
   { label: 'X', url: 'https://x.com/ask_gtp', icon: `${EMAIL_IMAGES_URL}/x.png` },
 ];

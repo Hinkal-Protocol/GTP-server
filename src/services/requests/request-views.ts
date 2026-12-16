@@ -5,7 +5,7 @@ import {
   type SentRequest,
   type Team,
 } from '@gtp/shared';
-import { answerResultUrl, resultUrl } from '@/functions/http';
+import { answerResultUrl } from '@/functions/http';
 import type { QuestionRecord, RequestDocument } from '@/types';
 import { methodCardFor } from '../verification/policy/method-cards';
 import { checkStatusOf } from './check-state';
@@ -63,7 +63,6 @@ const listedRequestView = (row: RequestDocument, asSubject: boolean, subjectName
   subjectEmail: row.subjectEmail,
   status: row.status,
   questions: row.questions.map((question) => requestQuestionView(row, question, asSubject)),
-  proofUrl: row.questions.some((question) => question.artifact) ? resultUrl(row.requestId) : null,
   createdAt: row.createdAt.toISOString(),
   decidedAt: row.decidedAt?.toISOString() ?? null,
   cancelledAt: row.cancelledAt?.toISOString() ?? null,

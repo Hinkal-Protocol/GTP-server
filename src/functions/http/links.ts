@@ -7,10 +7,8 @@ export const joinUrl = (token: string): string => `${WEB_ORIGIN}/join#${token}`;
 
 export const teamInviteUrl = (token: string): string => `${WEB_ORIGIN}/team-invite#${token}`;
 
-export const resultUrl = (requestId: string): string => `${WEB_ORIGIN}/result/${requestId}`;
-
 export const answerResultUrl = (requestId: string, questionId: string): string =>
-  `${resultUrl(requestId)}/${questionId}`;
+  `${WEB_ORIGIN}/result/${requestId}/${questionId}`;
 
 export const shareUrl = (code: string): string => `${WEB_ORIGIN}/r/${code}`;
 

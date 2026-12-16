@@ -80,7 +80,6 @@ export interface IncomingRequest {
   subjectEmail: string;
   status: RequestStatus;
   questions: RequestQuestion[];
-  proofUrl: string | null;
   createdAt: string;
   decidedAt?: string | null;
   cancelledAt?: string | null;
