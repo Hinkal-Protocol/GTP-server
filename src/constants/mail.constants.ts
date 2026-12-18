@@ -1,20 +1,24 @@
 import { DEPLOYMENT_MODE, DEPLOYMENT_MODES, PRODUCTION_WEB_ORIGIN, STAGING_WEB_ORIGIN } from '@gtp/shared';
+import { BASE_URL } from './app.constants';
 import { MILLISECONDS_PER_MINUTE } from './time.constants';
 
 export const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
-export const BREVO_EVENTS_ENDPOINT = 'https://api.brevo.com/v3/smtp/statistics/events';
 export const BREVO_DOI_ENDPOINT = 'https://api.brevo.com/v3/contacts/doubleOptinConfirmation';
 export const BREVO_BLOG_LIST_ID = 18;
 export const BREVO_BLOG_TEMPLATE_ID = 71;
+export const BREVO_WEBHOOK_PATH = `${BASE_URL.replace(/\/$/, '')}/mail/brevo-events`;
+export const BREVO_WEBHOOK_TOKEN_HEADER = 'x-gtp-webhook-token';
+export const BREVO_ERROR_EVENT = 'error';
+export const BREVO_UNDELIVERED_EVENTS = ['hard_bounce', 'soft_bounce', 'invalid_email', 'blocked', BREVO_ERROR_EVENT];
+export const BREVO_DELAYED_EVENTS = ['deferred'];
+export const BREVO_DELIVERED_EVENT = 'delivered';
+export const BREVO_WEBHOOK_REJECTED = 'Invalid Brevo webhook token.';
 
 export const FROM_NAME = 'Global Trust Protocol';
 export const FROM_NAME_VIA = (name: string): string => `${name} via GTP`;
 export const EMAIL_THREAD_HEADER = 'X-Entity-Ref-ID';
 
-export const MAIL_ERROR_EVENT = 'error';
-export const MAIL_EVENT_CHECK_LIMIT = 5;
 export const MAIL_QUEUED = '[mail] queued';
-export const MAIL_NOT_DELIVERED = '[mail] NOT DELIVERED';
 
 export const EMAIL_THEME = {
   canvas: '#000000',

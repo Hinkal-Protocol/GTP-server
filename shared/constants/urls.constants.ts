@@ -13,6 +13,7 @@ const SERVER_URLS: Record<DeploymentMode, string> = {
 };
 
 export const WEB_ORIGIN = WEB_ORIGINS[DEPLOYMENT_MODE];
+export const SETTINGS_QUERY_PARAM = 'settings';
 export const PRODUCTION_WEB_ORIGIN = WEB_ORIGINS[DEPLOYMENT_MODES.production];
 export const STAGING_WEB_ORIGIN = WEB_ORIGINS[DEPLOYMENT_MODES.staging];
 export const SERVER_URL = SERVER_URLS[DEPLOYMENT_MODE];

@@ -34,7 +34,7 @@ const newCode = (): string =>
     .toString()
     .padStart(EMAIL_CODE_LENGTH, '0');
 
-const sendCodeEmail = (email: string, code: string): Promise<void> =>
+const sendCodeEmail = (email: string, code: string): Promise<string> =>
   sendEmail(email, `${code} is your GTP code`, {
     preheader: `It works for the next ${EMAIL_CODE_TTL_MS / MILLISECONDS_PER_MINUTE} minutes.`,
     title: 'Your confirmation code',

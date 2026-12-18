@@ -1,3 +1,4 @@
+import { QUESTION_DECISION } from '@gtp/shared';
 import { ASKER_EMAIL_SUBJECTS, ASKER_OUTCOME, REQUEST_INVITE_TTL_DAYS } from '@/constants';
 import { answerResultUrl, askComposeUrl, askedUrl, inviteUrl, pricingUrl } from '@/functions/http';
 import { sendEmail } from '@/functions/mail';
@@ -5,7 +6,8 @@ import { firstNameOf, Logger } from '@/functions/utils';
 import { accountPictureOf } from '@/services/auth/account-picture';
 import { isActiveMemberEmail, ownerEmailOf, teamNamesOf } from '@/services/teams/teams';
 import type { AskerOutcome, EmailContent, EmailPerson, QuestionRecord, RequestDocument } from '@/types';
-import { issueInviteToken } from './invite';
+import { markNotSent, rememberInviteMessage } from './delivery';
+import { acceptedQuestions, issueInviteToken } from './invite';
 import { askerWording, subjectNameOf } from './requests';
 
 const teamNameOf = async (found: RequestDocument): Promise<string | null> =>
@@ -96,9 +98,11 @@ export const sendInviteEmail = async (found: RequestDocument, followUp: boolean)
     const content = followUp
       ? followUpContent(found, reader, sender, inviteUrl(token))
       : firstAskContent(found, reader, sender, inviteUrl(token));
-    await sendEmail(found.subjectEmail, `${asker} has ${what} for you`, content, found.requesterName);
+    const messageId = await sendEmail(found.subjectEmail, `${asker} has ${what} for you`, content, found.requesterName);
+    await rememberInviteMessage(found.requestId, messageId);
   } catch (error) {
     Logger.error('invite email failed:', error);
+    await markNotSent(found.requestId);
   }
 };
 
@@ -117,7 +121,7 @@ export const sendAddedQuestionEmail = async (found: RequestDocument, count = 1):
 
   try {
     const token = await issueInviteToken(found.requestId);
-    await sendEmail(
+    const messageId = await sendEmail(
       found.subjectEmail,
       `${asker} added ${what} for you`,
       {
@@ -129,6 +133,7 @@ export const sendAddedQuestionEmail = async (found: RequestDocument, count = 1):
       },
       found.requesterName,
     );
+    await rememberInviteMessage(found.requestId, messageId);
   } catch (error) {
     Logger.error('added question email failed:', error);
   }
@@ -140,15 +145,26 @@ const askerEmailContent = (
   name: string,
   person: EmailPerson,
 ): EmailContent => {
-  const asked = found.questions.map(askerWording);
+  const asked = (
+    outcome === ASKER_OUTCOME.answered
+      ? acceptedQuestions(found)
+      : found.questions.filter((question) => question.decision !== QUESTION_DECISION.cancelled)
+  ).map(askerWording);
   const several = asked.length > 1;
   const first = firstNameOf(name);
   if (outcome === ASKER_OUTCOME.answered) {
+    const declined = found.questions
+      .filter((question) => question.decision === QUESTION_DECISION.declined)
+      .map(askerWording);
     return {
       preheader: `${first} agreed to answer. Here’s what GTP found.`,
       title: `${first} answered your ${several ? 'questions' : 'question'}`,
       paragraphs: [`GTP checked the accounts ${first} connected.`],
-      box: [{ person }, ...asked.map((question) => ({ question }))],
+      box: [
+        { person },
+        ...asked.map((question) => ({ question })),
+        ...declined.map((question) => ({ label: 'Not answered', question })),
+      ],
       cta: { label: several ? 'See the answers' : 'See the answer', url: askedUrl(found.requestId) },
     };
   }
@@ -218,7 +234,7 @@ export const sendUsageBlockedEmail = async (found: RequestDocument): Promise<voi
 };
 
 export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> => {
-  const several = found.questions.length > 1;
+  const several = acceptedQuestions(found).length > 1;
 
   try {
     const reader = resultReaderOf(found, await teamNameOf(found));

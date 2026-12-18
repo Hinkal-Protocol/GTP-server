@@ -1,7 +1,7 @@
 import { type PaidPlan, PAY_AS_YOU_GO } from '@gtp/shared';
 import type Stripe from 'stripe';
 import { STRIPE_PORTAL_CONFIGURATION, STRIPE_TEAM_PORTAL_CONFIGURATION } from '@/constants';
-import { checkoutReturnUrl, pricingUrl } from '@/functions/http';
+import { billingSettingsUrl, checkoutReturnUrl, pricingUrl } from '@/functions/http';
 import { balanceOf, peekBalance } from '@/services/usage/balances';
 import { isTeamPayer } from '@/services/usage/spend';
 import { saveCustomer, setPaygLimit } from './grants';
@@ -75,14 +75,19 @@ const flowFor = async (
   return plan && subscriptionId ? switchFlow(subscriptionId, plan) : undefined;
 };
 
-export const portalUrlFor = async (payer: string, plan: PaidPlan | null, card = false): Promise<string | null> => {
+export const portalUrlFor = async (
+  payer: string,
+  plan: PaidPlan | null,
+  card = false,
+  fromSettings = false,
+): Promise<string | null> => {
   const balance = await peekBalance(payer);
   if (!balance.stripeCustomerId) return null;
   const flow = await flowFor(balance.subscriptionId, plan, card);
   const session = await stripe.billingPortal.sessions.create({
     customer: balance.stripeCustomerId,
     configuration: isTeamPayer(payer) ? STRIPE_TEAM_PORTAL_CONFIGURATION : STRIPE_PORTAL_CONFIGURATION,
-    return_url: pricingUrl(),
+    return_url: fromSettings ? billingSettingsUrl() : pricingUrl(),
     ...(flow && { flow_data: flow }),
   });
   return session.url;

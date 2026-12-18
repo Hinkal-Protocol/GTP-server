@@ -117,6 +117,10 @@ export interface RequestDocument {
   askerHiddenAt: Date | null;
   usageNoticeAt: Date | null;
   checkBlockedAt: Date | null;
+  undeliveredAt: Date | null;
+  deliveryDelayedAt: Date | null;
+  inviteMessageIds: string[];
+  deliveredMessageIds: string[];
   subjectHiddenAt: Date | null;
   askerTitle: string | null;
   subjectTitle: string | null;

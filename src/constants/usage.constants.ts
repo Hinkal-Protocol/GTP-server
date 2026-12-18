@@ -11,6 +11,14 @@ export const USAGE_WRITE_RETRIES = 5;
 export const FREE_GRANT_USD = 6;
 export const ANON_IP_USD_PER_DAY = 0.5;
 export const CHECK_RESERVE_USD = 2;
+// GTP's own cost; $25 at the pay-as-you-go price
+export const OVERDRAFT_MAX_USD = 10;
+// A check's cost is estimated from the text extraction reads; tune these against gemini_usage
+export const CHECK_CHARS_PER_TOKEN = 4;
+export const CHECK_TOKENS_PER_FILE = 3000;
+export const CHECK_CACHED_SHARE = 0.25;
+export const CHECK_OUTPUT_PER_INPUT = 0.1;
+export const CHECK_COST_FACTOR = 1.15;
 
 export const USAGE_ERRORS = {
   exhausted: 'You’ve used all your GTP usage. See plans to upgrade.',

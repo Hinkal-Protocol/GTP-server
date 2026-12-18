@@ -16,7 +16,14 @@ import {
   type SealProofsInput,
   type SealProofsResponse,
 } from '@gtp/shared';
-import { ERROR_MESSAGES, EVIDENCE_ERRORS, INVITE_ERRORS, PROOF_MAX_PER_CHECK, REQUEST_ERRORS } from '@/constants';
+import {
+  ERROR_MESSAGES,
+  EVIDENCE_ERRORS,
+  INVITE_ERRORS,
+  PROOF_MAX_PER_CHECK,
+  REQUEST_ERRORS,
+  USAGE_ERRORS,
+} from '@/constants';
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import {
@@ -29,6 +36,7 @@ import {
 } from '@/services/requests/check-state';
 import { isCommitted, isTerminal } from '@/services/requests/invite';
 import { askerWording, findQuestion, findRequest, isSubjectOf } from '@/services/requests/requests';
+import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import { describeAnalysisError, runCheck } from '@/services/verification/analysis/run-check';
 import { ingestProofs, newEvidenceStore } from '@/services/verification/evidence/proven-evidence';
 import { openSealed, sealEvidence } from '@/services/verification/evidence/sealed-evidence';
@@ -225,6 +233,11 @@ export const startCheck = async (req: Request, res: Response) => {
     return res.status(HttpStatus.Ok).json(result);
   } catch (error) {
     Logger.error('analysis start failed');
+    if (isOutOfUsage(error)) {
+      return res
+        .status(HttpStatus.PaymentRequired)
+        .json({ error: USAGE_ERRORS.askerOutOfUsage, code: API_ERROR_CODES.askerOutOfUsage });
+    }
     return res.status(HttpStatus.BadGateway).json({ error: describeAnalysisError(error) });
   }
 };

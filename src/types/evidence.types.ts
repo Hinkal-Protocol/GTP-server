@@ -115,6 +115,7 @@ export interface RawEvidenceItem {
     body: string;
     from?: string;
     to?: string[];
+    cc?: string[];
     participants?: string[];
     date: string;
   };

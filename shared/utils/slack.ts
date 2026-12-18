@@ -1,5 +1,4 @@
 import {
-  SLACK_MIN_MESSAGE_LENGTH,
   SLACK_PARTICIPANT_TITLE,
   SLACK_PERSON_PREFIX,
   SLACK_SUBJECT_MENTION,
@@ -48,7 +47,7 @@ export const slackMessageToEvidence = (
   const text = markSubjectMentions(message.text ?? '', userId)
     .replace(/\s*\n\s*\n\s*/g, '\n')
     .trim();
-  if (text.length <= SLACK_MIN_MESSAGE_LENGTH) return null;
+  if (!text) return null;
 
   const seconds = Number(message.ts ?? 0);
   if (!seconds) return null;

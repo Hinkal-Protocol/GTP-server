@@ -16,6 +16,8 @@ export interface UsagePaygPart {
   usable: boolean;
   limitUsd: number | null;
   usedUsd: number;
+  owedUsd: number;
+  checkReserveUsd: number;
   resetsAt: string | null;
 }
 

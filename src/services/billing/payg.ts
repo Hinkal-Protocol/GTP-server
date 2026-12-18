@@ -1,4 +1,4 @@
-import { PAY_AS_YOU_GO, PAYG_BILL_AT_USD, PAYG_MIN_LIMIT_USD } from '@gtp/shared';
+import { PAY_AS_YOU_GO, PAYG_BILL_AT_USD, PAYG_MAX_LIMIT_USD, PAYG_MIN_LIMIT_USD } from '@gtp/shared';
 import { PAYG_CANCELING, PAYG_END_DELAY_SECONDS, STRIPE_SUBSCRIPTION_STATUS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { peekBalance } from '@/services/usage/balances';
@@ -12,7 +12,7 @@ import { stripe } from './stripe';
 export const paygLimitOf = (value: unknown): number | null => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   const limit = Math.round(value * 100) / 100;
-  return limit >= PAYG_MIN_LIMIT_USD ? limit : null;
+  return limit >= PAYG_MIN_LIMIT_USD && limit <= PAYG_MAX_LIMIT_USD ? limit : null;
 };
 
 const anchorOf = (planEnd: Date | null, now: Date): number | null =>

@@ -2,6 +2,8 @@ import type { UsageCarriedPart, UsageDatedPart, UsagePart, UsagePaygPart, UsageS
 import {
   ANON_IP_USD_PER_DAY,
   CENTS_PER_USD,
+  CHECK_RESERVE_USD,
+  CHECK_STALE_MS,
   GEMINI_USD_PER_MILLION,
   IP_PAYER_PREFIX,
   IP_USAGE_BUCKET_MS,
@@ -14,7 +16,7 @@ import {
   TOKENS_PER_MILLION,
 } from '@/constants';
 import { networkOf } from '@/functions/http';
-import type { GeminiTokenCounts, UsageBalanceDocument, UsageBucket, UsageSpend } from '@/types';
+import type { GeminiTokenCounts, UsageBalanceDocument, UsageBucket, UsageHold, UsageSpend } from '@/types';
 
 export const ipPayer = (address: string): string => `${IP_PAYER_PREFIX}${networkOf(address)}`;
 
@@ -96,7 +98,7 @@ export const spendFrom = (balance: UsageBalanceDocument, usd: number, now: Date)
     giftedUsedUsd: balance.giftedUsedUsd + toGifted,
     freeUsedUsd: balance.freeUsedUsd + toFree,
     paygUsedUsd: balance.paygUsedUsd + toPayg * PAYG_MARKUP,
-    overUsd: paygUsable(balance) ? 0 : unpaid - toPayg,
+    overUsd: unpaid - toPayg,
   };
 };
 
@@ -111,6 +113,15 @@ export const includedLeftUsd = (balance: UsageBalanceDocument, now: Date): numbe
 
 export const remainingUsd = (balance: UsageBalanceDocument, now: Date): number =>
   includedLeftUsd(balance, now) + paygRoom(balance);
+
+// A crashed check stops renewing its hold, so the hold lapses with it
+export const liveHolds = (balance: UsageBalanceDocument, now: Date): UsageHold[] =>
+  balance.holds.filter((hold) => now.getTime() - hold.at.getTime() < CHECK_STALE_MS);
+
+export const heldUsd = (holds: UsageHold[]): number => holds.reduce((sum, hold) => sum + hold.usd, 0);
+
+export const holdsAfterSpend = (holds: UsageHold[], questionId: string, usd: number): UsageHold[] =>
+  holds.map((hold) => (hold.questionId === questionId ? { ...hold, usd: Math.max(0, hold.usd - usd) } : hold));
 
 const totalUsd = (balance: UsageBalanceDocument, now: Date): number => {
   if (isIpPayer(balance.payer)) return ANON_IP_USD_PER_DAY;
@@ -164,6 +175,8 @@ const paygPart = (balance: UsageBalanceDocument, now: Date): UsagePaygPart | nul
     usable: paygUsable(balance) && remainingUsd(balance, now) > 0,
     limitUsd: balance.paygLimitUsd,
     usedUsd: Math.round(balance.paygUsedUsd * CENTS_PER_USD) / CENTS_PER_USD,
+    owedUsd: Math.ceil(Math.max(0, -includedLeftUsd(balance, now)) * PAYG_MARKUP * CENTS_PER_USD) / CENTS_PER_USD,
+    checkReserveUsd: CHECK_RESERVE_USD * PAYG_MARKUP,
     resetsAt: balance.paygPeriodEnd?.toISOString() ?? null,
   };
 };

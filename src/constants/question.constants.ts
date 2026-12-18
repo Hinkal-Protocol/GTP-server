@@ -10,7 +10,6 @@ import { MIN_CHARS_PER_TOKEN } from './gemini.constants';
 import { MILLISECONDS_PER_MINUTE } from './time.constants';
 
 export const SHARPEN_MAX_TOKENS = 400;
-export const SHARPEN_MAX_SPLIT = 5;
 export const SHARPEN_ADDED_PATTERN = /\[\[(.+?)\]\]/g;
 
 export const FOLLOW_UP_IDEAS = 2;
@@ -83,7 +82,6 @@ export const CHAT_COPY_NOTES: Record<string, string> = {
   sentManyChatMany: 'follows "Your questions have been sent to …", about several people',
   savedAdded: 'status on a saved question already added to this chat',
   savedRemoveShort: 'tooltip of a button that removes a saved question',
-  selectAll: 'checkbox that ticks every suggested question',
   messageLabel: 'screen-reader name of the box where the questioner types',
   sendButton: 'button that sends the typed message',
   stopButton: 'button that stops GTP while it is reading the message',

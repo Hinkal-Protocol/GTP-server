@@ -1,6 +1,6 @@
 import type { HydratedDocument } from 'mongoose';
 import { CHECK_DEPTH, CHECK_HEARTBEAT_MS, CHECK_STAGE, REQUEST_STATUS } from '@gtp/shared';
-import { ASKER_OUTCOME, EVIDENCE_ERRORS, PROOF_ERRORS, REQUEST_ERRORS } from '@/constants';
+import { ASKER_OUTCOME, EVIDENCE_ERRORS, PROOF_ERRORS, REQUEST_ERRORS, USAGE_ERRORS } from '@/constants';
 import { answerResultUrl } from '@/functions/http';
 import { Logger } from '@/functions/utils';
 import type { AnalyzeResponse, CheckStage, EvidenceSourceId, SealedEvidence } from '@gtp/shared';
@@ -12,6 +12,8 @@ import { isCommitted, isSettled } from '../../requests/invite';
 import { touched } from '../../requests/activity';
 import { markCheckAlive, markCheckFailed, markCheckStage, releaseIfIdle } from '../../requests/check-state';
 import { sendAskerEmail, sendCheckDoneEmail } from '../../requests/notifications';
+import { noteCheckBlockedForUsage } from '../../requests/usage-notice';
+import { isOutOfUsage, releaseCheckHold, renewCheckHold } from '../../usage/gemini-usage';
 import { saveMemo } from '../memory/memo';
 import { priorFor } from '../memory/prior';
 import { methodCardFor } from '../policy/method-cards';
@@ -118,18 +120,20 @@ export const runCheck = async (
   unread: EvidenceSourceId[],
 ): Promise<AnalyzeResponse> => {
   // The analysis can outlast the tab that sent it, so it keeps the check alive itself.
-  const alive = setInterval(
-    () => markCheckAlive(found.requestId, question.questionId, runId).catch(() => {}),
-    CHECK_HEARTBEAT_MS,
-  );
+  const alive = setInterval(() => {
+    markCheckAlive(found.requestId, question.questionId, runId).catch(() => {});
+    renewCheckHold().catch(() => {});
+  }, CHECK_HEARTBEAT_MS);
   try {
     return await runAnalysis(found, question, sealed, googleSub, unread);
   } catch (error) {
     const message = failureMessageOf(error);
     await markCheckFailed(found.requestId, question.questionId, message);
+    if (isOutOfUsage(error)) await noteCheckBlockedForUsage(found.requestId);
     throw error;
   } finally {
     clearInterval(alive);
+    await releaseCheckHold();
   }
 };
 
@@ -138,6 +142,7 @@ const SHOWN_ERRORS = new Set<string>([
   ...Object.values(REQUEST_ERRORS),
   ...Object.values(EVIDENCE_ERRORS),
   ...Object.values(PROOF_ERRORS),
+  USAGE_ERRORS.askerOutOfUsage,
 ]);
 const failureMessageOf = (error: unknown): string =>
   error instanceof Error && SHOWN_ERRORS.has(error.message) ? error.message : REQUEST_ERRORS.analysisFailed;

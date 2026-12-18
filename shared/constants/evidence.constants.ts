@@ -25,11 +25,12 @@ export const GMAIL_FILE_TYPES = {
 } as const;
 
 export const GMAIL_SENT_LABEL = 'SENT';
+export const GMAIL_DRAFT_LABEL = 'DRAFT';
 export const GMAIL_THREAD_URL = 'https://mail.google.com/mail/u/0/#all/';
 // Spaces within one line only: "\s*" across blank lines made each newline rescan the rest (quadratic time).
 export const GMAIL_QUOTED_REPLY_PATTERN = /\n[^\S\n]*(On .+ wrote:|-{2,}[^\S\n]*Original Message|_{5,}|>+\s)/;
+export const GMAIL_FORWARD_SUBJECT_PATTERN = /^\s*fwd?\s*:/i;
 
-export const SLACK_MIN_MESSAGE_LENGTH = 40;
 export const SLACK_THREAD_BROADCAST = 'thread_broadcast';
 export const SLACK_DEFAULT_TEAM_NAME = 'Slack';
 export const SLACK_THREAD_CONTEXT_MAX = 600;

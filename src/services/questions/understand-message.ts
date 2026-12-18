@@ -13,11 +13,13 @@ import {
   SHARED_FILES_LEAD,
   SHARPEN_KIND,
   type UnderstoodMessage,
+  type UnderstoodQuestion,
 } from '@gtp/shared';
 import { Gemini } from '@/API';
 import { undeliverableReason } from '@/functions/mail';
 import { isReadableFile, Logger } from '@/functions/utils';
 import {
+  EMAIL_ADDRESS,
   FILE_IDEAS_MAX_TOKENS,
   FILE_IDEAS_PROMPT,
   FILE_TYPE_UNREADABLE_ANSWER,
@@ -61,6 +63,7 @@ interface ActionReply {
   edits?: unknown;
   email?: unknown;
   name?: unknown;
+  also?: unknown;
 }
 
 interface MessageContext {
@@ -294,13 +297,22 @@ const ownWords = (value: string, { message, history }: MessageContext): boolean 
 
 // "Add" naming questions GTP never offered means the questioner wrote new ones, so they're asked as questions.
 const writtenQuestion = (value: unknown, { history, message }: MessageContext): string => {
-  const { kind, questions } = (value ?? {}) as ActionReply;
-  if (kind !== CHAT_ACTION.add || !Array.isArray(questions) || !/\p{L}/u.test(message)) return '';
+  const { kind, questions, also } = (value ?? {}) as ActionReply;
+  if (kind !== CHAT_ACTION.add || !/\p{L}/u.test(message)) return '';
   const seen = inHistory(history);
-  return questions
+  return [...(Array.isArray(questions) ? questions : []), also]
     .map(text)
     .filter((item) => item && !seen(item))
     .join(' ');
+};
+
+const alsoAsked = async (value: unknown, action: ChatAction): Promise<UnderstoodQuestion | null> => {
+  const written = text((value as ActionReply | null)?.also).slice(0, QUESTION_MAX_LENGTH);
+  if (action.kind === CHAT_ACTION.finish || !written) return null;
+  const named = 'questions' in action ? action.questions : [];
+  if (named.some((question) => comparable(question) === comparable(written))) return null;
+  const sharpened = await sharpenQuestion(written, []);
+  return sharpened.kind === SHARPEN_KIND.offTopic ? null : { question: written, sharpened };
 };
 
 const classify = async (context: MessageContext): Promise<UnderstandReply | null> => {
@@ -368,7 +380,14 @@ const ideasFromFiles = async (
     const { lead, ideas } = parsed;
     const recipients = recipientsOf(parsed, context);
     const language = languageCode(parsed.language);
-    const question = text(parsed.question).slice(0, QUESTION_MAX_LENGTH);
+    const proposed = text(parsed.question);
+    const ownQuestion = text(context.message.replace(EMAIL_ADDRESS, ''));
+    const typed =
+      parsed.intent === MESSAGE_INTENT.question &&
+      proposed &&
+      ownQuestion &&
+      !comparable(context.message).includes(comparable(proposed));
+    const question = (typed ? ownQuestion : proposed).slice(0, QUESTION_MAX_LENGTH);
     const known = attachedFilesOf([...context.files, ...earlier].filter(isReadableFile).map((file) => file.name));
     const named = known(parsed.question_files);
     const files = named.length > 0 ? named : known(context.files.map((file) => file.name));
@@ -430,7 +449,10 @@ const replyTo = async (
 
   if (reply?.intent === MESSAGE_INTENT.action) {
     const action = chatAction(reply.action, context);
-    if (action) return { intent: MESSAGE_INTENT.action, action, answer };
+    if (action) {
+      const also = await alsoAsked(reply.action, action);
+      return { intent: MESSAGE_INTENT.action, action, answer, ...(also && { also }) };
+    }
     const { kind, name } = (reply.action ?? {}) as ActionReply;
     if (kind === CHAT_ACTION.subject) {
       const first = text(name).split(/\s+/)[0];

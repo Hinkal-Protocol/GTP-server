@@ -1,13 +1,7 @@
 import { type QuestionPart, SHARPEN_KIND, type SharpenedQuestion } from '@gtp/shared';
 import { Gemini } from '@/API';
 import { Logger } from '@/functions/utils';
-import {
-  GEMINI_MODEL,
-  SHARPEN_ADDED_PATTERN,
-  SHARPEN_MAX_SPLIT,
-  SHARPEN_MAX_TOKENS,
-  SHARPEN_PROMPT,
-} from '@/constants';
+import { GEMINI_MODEL, SHARPEN_ADDED_PATTERN, SHARPEN_MAX_TOKENS, SHARPEN_PROMPT } from '@/constants';
 
 interface SharpenReply {
   kind?: unknown;
@@ -62,7 +56,7 @@ const fromReply = (question: string, reply: SharpenReply, withFiles: boolean): S
   if (reply.kind === SHARPEN_KIND.offTopic) return { kind: SHARPEN_KIND.offTopic, parts: [], reason: '' };
   if (reply.kind === SHARPEN_KIND.multiple) {
     const questions = Array.isArray(reply.questions) ? reply.questions : [];
-    const split = questions.map(text).filter(Boolean).slice(0, SHARPEN_MAX_SPLIT);
+    const split = questions.map(text).filter(Boolean);
     const splitFiles = withFiles ? splitFilesOf(reply, questions, split.length) : null;
     if (split.length > 1 && (!withFiles || splitFiles))
       return { kind: SHARPEN_KIND.multiple, parts: [], reason: '', split, ...(splitFiles && { splitFiles }) };

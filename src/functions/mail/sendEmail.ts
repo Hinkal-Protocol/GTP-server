@@ -8,8 +8,8 @@ export const sendEmail = async (
   subject: string,
   content: EmailContent,
   onBehalfOf?: string,
-): Promise<void> => {
+): Promise<string> => {
   const { html, text } = renderEmail(content);
   const fromName = onBehalfOf ? FROM_NAME_VIA(onBehalfOf) : FROM_NAME;
-  await new BrevoEmailService().sendOne(to, subject, html, text, fromName);
+  return new BrevoEmailService().sendOne(to, subject, html, text, fromName);
 };

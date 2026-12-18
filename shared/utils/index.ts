@@ -10,3 +10,5 @@ export * from './sleep';
 export * from './text';
 export * from './blog';
 export * from './share';
+export * from './character';
+export * from './name';

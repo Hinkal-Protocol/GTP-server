@@ -49,6 +49,8 @@ const createPaygCheckout = async (req: Request, res: Response, email: string) =>
   if (limit === null) return res.status(HttpStatus.BadRequest).json({ error: BILLING_ERRORS.paygLimit });
   const balance = await peekBalance(email);
   if (balance.paygSubscriptionId) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.paygOn });
+  const problem = paygLimitProblem(limit, usageSummaryOf(balance, new Date()).payg);
+  if (problem) return res.status(HttpStatus.BadRequest).json({ error: problem });
   const rejected = await rejectUnpaidPayg(res, balance.stripeCustomerId);
   if (rejected) return rejected;
   return res.status(HttpStatus.Ok).json({ clientSecret: await startPaygCheckout(email, limit) });
@@ -101,7 +103,7 @@ export const getCheckoutResult = async (req: Request, res: Response) => {
 export const openPortal = async (req: Request, res: Response) => {
   const session = await requireSession(req, res);
   if (!session) return undefined;
-  const { plan, team, card } = (req.body ?? {}) as Partial<PortalRequest>;
+  const { plan, team, card, fromSettings } = (req.body ?? {}) as Partial<PortalRequest>;
   try {
     if (!(await canPay(session.email))) {
       return res.status(HttpStatus.Forbidden).json({ error: BILLING_ERRORS.testersOnly });
@@ -109,7 +111,7 @@ export const openPortal = async (req: Request, res: Response) => {
     const chosen = await portalPayerOf(session, team === true);
     if ('error' in chosen) return res.status(HttpStatus.Forbidden).json({ error: chosen.error });
     const switchTo = isPaidPlan(plan) && (plan === 'team') === (team === true) ? plan : null;
-    const url = await portalUrlFor(chosen.payer, switchTo, card === true);
+    const url = await portalUrlFor(chosen.payer, switchTo, card === true, fromSettings === true);
     if (!url) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.noCustomer });
     return res.status(HttpStatus.Ok).json({ url });
   } catch (error) {

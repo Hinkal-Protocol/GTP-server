@@ -9,15 +9,21 @@ import { withSenderSignals } from './senders';
 const receivedBy = (item: WorkItem, subjectEmail: string): string[] =>
   item.provider === 'slack' && isSlackChannelLabel(item.title) ? [item.title] : [subjectEmail];
 
+const fallbackRecipients = (item: WorkItem, participants: string[], subjectEmail: string): string[] =>
+  item.direction === 'authored' ? participants : receivedBy(item, subjectEmail);
+
 const toRawItem = (item: WorkItem, subjectEmail: string, ownAddresses: Set<string>): RawEvidenceItem => {
-  const participants = item.participants.map((participant) =>
-    ownAddresses.has(addressOf(participant)) ? subjectEmail : participant,
-  );
+  const asSubject = (participant: string): string =>
+    ownAddresses.has(addressOf(participant)) ? subjectEmail : participant;
+  const participants = item.participants.map(asSubject);
+  const to = (item.to ?? []).map(asSubject);
+  const cc = (item.cc ?? []).map(asSubject);
   const content = {
     subject: item.title,
     body: item.body,
     from: item.direction === 'authored' ? subjectEmail : participants[0],
-    to: item.direction === 'authored' ? participants : receivedBy(item, subjectEmail),
+    to: to.length ? to : fallbackRecipients(item, participants, subjectEmail),
+    ...(cc.length > 0 && { cc }),
     participants,
     date: item.at,
   };

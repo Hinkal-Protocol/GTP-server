@@ -1,4 +1,4 @@
-import { WEB_ORIGIN } from '@gtp/shared';
+import { SETTINGS_QUERY_PARAM, WEB_ORIGIN } from '@gtp/shared';
 
 // Tokens go in the fragment, which browsers never send to a server or in a Referer.
 export const inviteUrl = (token: string): string => `${WEB_ORIGIN}/invite#${token}`;
@@ -15,6 +15,8 @@ export const shareUrl = (code: string): string => `${WEB_ORIGIN}/r/${code}`;
 export const askedUrl = (requestId: string): string => `${WEB_ORIGIN}/asked/${requestId}`;
 
 export const pricingUrl = (): string => `${WEB_ORIGIN}/pricing`;
+
+export const billingSettingsUrl = (): string => `${WEB_ORIGIN}/ask/compose?${SETTINGS_QUERY_PARAM}=billing`;
 
 export const askComposeUrl = (): string => `${WEB_ORIGIN}/ask/compose`;
 

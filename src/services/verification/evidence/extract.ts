@@ -2,7 +2,6 @@ import {
   type CheckDepth,
   isSlackChannelLabel,
   mapWithConcurrency,
-  SLACK_MIN_MESSAGE_LENGTH,
   SLACK_SUBJECT_MENTION,
   SLACK_THREAD_CONTEXT_LABEL,
 } from '@gtp/shared';
@@ -18,6 +17,7 @@ import type {
 } from '@/types';
 import { Gemini } from '@/API';
 import { addressOf, Logger } from '@/functions/utils';
+import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import {
   ATTACHMENT_ID_MARK,
   BODY_MAX_LENGTH,
@@ -32,7 +32,6 @@ import {
   EXTRACTION_FILE_BATCH_SIZE,
   EXTRACTION_GROUP_MAX,
   EXTRACTION_MAX_TOKENS,
-  EXTRACTION_MIN_BODY_LENGTH,
   EXTRACTION_READ_DETAIL,
   extractionPrompt,
   GEMINI_MODEL,
@@ -248,6 +247,7 @@ const extractFromItems = async (
     date: i.content.date,
     from: i.content.from,
     to: i.content.to,
+    cc: i.content.cc,
     participants: i.content.participants,
     subject: i.content.subject,
     ...(i.sender && { sender: senderPayloadOf(i.sender) }),
@@ -340,7 +340,7 @@ const extractBatch = async (
   try {
     return await extractFromItems(items, subjectId, question, asker, subjectNames, exclusions, system, client);
   } catch (error) {
-    if (items.length < 2) throw error;
+    if (items.length < 2 || isOutOfUsage(error)) throw error;
     Logger.warn('extraction batch failed, retrying in halves');
     const middle = Math.ceil(items.length / 2);
     const halves = await Promise.allSettled(
@@ -388,10 +388,21 @@ const batchesOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
   ];
 };
 
-const isWorthReading = (item: RawEvidenceItem): boolean => {
-  if (item.file) return true;
-  const { length } = (item.content.body ?? '').trim();
-  return item.provenance.source === 'slack' ? length > SLACK_MIN_MESSAGE_LENGTH : length >= EXTRACTION_MIN_BODY_LENGTH;
+const isWorthReading = (item: RawEvidenceItem): boolean => Boolean(item.file || (item.content.body ?? '').trim());
+
+export const extractionInputOf = (items: RawEvidenceItem[], depth?: CheckDepth): { chars: number; files: number } => {
+  const system = extractionPrompt(depth).length;
+  const batches = batchesOf(items.filter(isWorthReading));
+  const chars = batches.reduce(
+    (sum, batch) =>
+      batch.reduce(
+        (size, item) =>
+          size + JSON.stringify({ ...item.content, body: item.content.body.slice(0, BODY_MAX_LENGTH) }).length,
+        sum + system,
+      ),
+    0,
+  );
+  return { chars, files: batches.flat().filter((item) => item.file).length };
 };
 
 export const extractEvents = async (
@@ -415,6 +426,10 @@ export const extractEvents = async (
     if (!subjectNames.length) Logger.warn('[extract] no names found for the subject; meeting facts are not checked');
 
     const failed = settled.filter((result) => result.status === 'rejected');
+    const outOfUsage = settled.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected' && isOutOfUsage(result.reason),
+    );
+    if (outOfUsage) throw outOfUsage.reason;
     if (failed.length) Logger.warn(`${failed.length} extraction batches failed`);
 
     const events = dedupe(settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])));
@@ -429,7 +444,8 @@ export const extractEvents = async (
     }
 
     return { events, usedFallback: failed.length > 0, itemsAnalyzed: items.length };
-  } catch {
+  } catch (error) {
+    if (isOutOfUsage(error)) throw error;
     Logger.warn('extraction failed, using heuristics');
     return { events: fallbackEvents(items, subjectId, subjectNames), usedFallback: true, itemsAnalyzed: items.length };
   }

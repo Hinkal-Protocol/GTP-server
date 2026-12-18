@@ -31,6 +31,7 @@ export interface PortalRequest {
   plan: PaidPlan | null;
   team?: boolean;
   card?: boolean;
+  fromSettings?: boolean;
 }
 
 export interface BillingCard {

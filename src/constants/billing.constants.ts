@@ -1,4 +1,4 @@
-import { IS_PRODUCTION, type PaidPlan, PAYG_MIN_LIMIT_USD } from '@gtp/shared';
+import { IS_PRODUCTION, type PaidPlan, PAYG_MAX_LIMIT_USD, PAYG_MIN_LIMIT_USD } from '@gtp/shared';
 import { BASE_URL } from './app.constants';
 
 export const STRIPE_LOOKUP_KEYS: Record<PaidPlan, string> = {
@@ -54,7 +54,7 @@ export const BILLING_ERRORS = {
   giftAmount: `Enter an amount from $0.01 to $${USAGE_GIFT_MAX_USD}.`,
   testersOnly: 'Test payments are open to testers only.',
   testerInput: 'Enter a valid email and whether they can pay.',
-  paygLimit: `Set a limit of at least $${PAYG_MIN_LIMIT_USD}.`,
+  paygLimit: `Set a limit from $${PAYG_MIN_LIMIT_USD} to $${PAYG_MAX_LIMIT_USD.toLocaleString('en-US')}.`,
   paygOn: 'Pay as you go is already on.',
   paygOff: 'Pay as you go isn’t on.',
   paygCardNeeded: 'Add a card to turn on pay as you go.',

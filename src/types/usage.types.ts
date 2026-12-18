@@ -3,6 +3,12 @@ export interface UsageBucket {
   usd: number;
 }
 
+export interface UsageHold {
+  questionId: string;
+  usd: number;
+  at: Date;
+}
+
 export interface UsageBalanceDocument {
   payer: string;
   plan: string | null;
@@ -19,6 +25,7 @@ export interface UsageBalanceDocument {
   freeUsedUsd: number;
   overUsd: number;
   buckets: UsageBucket[];
+  holds: UsageHold[];
   tokensUsed: number;
   stripeCustomerId: string | null;
   subscriptionId: string | null;
@@ -50,10 +57,12 @@ type PaygField =
   | 'paygUsedUsd'
   | 'paygReportedUsd';
 
+type HoldField = 'holds';
+
 export type CarriedUsage = Pick<UsageBalanceDocument, CarriedField>;
 
-export type StoredUsageBalance = Omit<UsageBalanceDocument, CarriedField | GiftedField | PaygField> &
-  Partial<Pick<UsageBalanceDocument, CarriedField | GiftedField | PaygField>>;
+export type StoredUsageBalance = Omit<UsageBalanceDocument, CarriedField | GiftedField | PaygField | HoldField> &
+  Partial<Pick<UsageBalanceDocument, CarriedField | GiftedField | PaygField | HoldField>>;
 
 export type UsageSpend = Pick<
   UsageBalanceDocument,

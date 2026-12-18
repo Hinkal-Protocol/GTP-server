@@ -22,6 +22,17 @@ const usageBalanceSchema = new Schema<UsageBalanceDocument>(
       type: [{ _id: false, at: { type: Date, required: true }, usd: { type: Number, default: 0 } }],
       default: [],
     },
+    holds: {
+      type: [
+        {
+          _id: false,
+          questionId: { type: String, required: true },
+          usd: { type: Number, default: 0 },
+          at: { type: Date, required: true },
+        },
+      ],
+      default: [],
+    },
     tokensUsed: { type: Number, default: 0 },
     stripeCustomerId: { type: String, default: null },
     subscriptionId: { type: String, default: null },

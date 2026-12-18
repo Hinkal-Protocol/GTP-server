@@ -5,20 +5,21 @@ import { Logger } from '@/functions/utils';
 import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
 import { peekBalance } from '@/services/usage/balances';
 import { payerOf } from '@/services/usage/payer';
-import { isIpPayer, isTeamPayer, planUsable, remainingUsd } from '@/services/usage/spend';
+import { heldUsd, isIpPayer, isTeamPayer, liveHolds, planUsable, remainingUsd } from '@/services/usage/spend';
 
 interface Blocked {
   payer: string;
   planEnded: boolean;
 }
 
-const blockedPayer = async (req: Request, reserve: number): Promise<Blocked | null> => {
+const blockedPayer = async (req: Request, reserve: number, countHolds = false): Promise<Blocked | null> => {
   try {
     const payer = await payerOf(req);
     const balance = await peekBalance(payer);
     const now = new Date();
     const planEnded = isTeamPayer(payer) && !planUsable(balance, now);
-    return !planEnded && remainingUsd(balance, now) > reserve ? null : { payer, planEnded };
+    const left = remainingUsd(balance, now) - (countHolds ? heldUsd(liveHolds(balance, now)) : 0);
+    return !planEnded && left > reserve ? null : { payer, planEnded };
   } catch (error) {
     Logger.error('checking usage failed:', error);
     return null;
@@ -43,7 +44,7 @@ export const rejectWithoutUsage = async (req: Request, res: Response, next: Next
 };
 
 export const rejectCheckWithoutUsage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  const blocked = await blockedPayer(req, CHECK_RESERVE_USD);
+  const blocked = await blockedPayer(req, CHECK_RESERVE_USD, true);
   if (!blocked) {
     next();
     return;

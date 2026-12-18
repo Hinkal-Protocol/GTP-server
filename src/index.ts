@@ -16,6 +16,7 @@ import {
   ANALYZE_BODY_LIMIT,
   BASE_URL,
   BLOG_IMAGE_BODY_LIMIT,
+  BREVO_WEBHOOK_PATH,
   DB_URI,
   ERROR_MESSAGES,
   EVIDENCE_SELECTION_BODY_LIMIT,
@@ -37,6 +38,7 @@ import {
   UNKNOWN_ERROR,
 } from '@/constants';
 import { stripeWebhook } from '@/controllers/billing';
+import { brevoEvents } from '@/controllers/mailEvents';
 import { loadRoutes } from '@/loaders/routeLoader';
 import { attachAttestor } from '@/services/attestor';
 import { rejectForeignOrigin } from '@/middlewares/rejectForeignOrigin';
@@ -118,6 +120,7 @@ app.put(
 );
 app.post(SECURITY_EVENTS_PATH, text({ type: () => true, limit: SECURITY_EVENT_BODY_LIMIT }));
 app.post(STRIPE_WEBHOOK_PATH, raw({ type: 'application/json' }), stripeWebhook);
+app.post(BREVO_WEBHOOK_PATH, json({ limit: JSON_BODY_LIMIT }), brevoEvents);
 app.use(json({ limit: JSON_BODY_LIMIT }));
 // After the body parsers, whose stream callbacks would drop the scope
 app.use(trackGeminiCaller);

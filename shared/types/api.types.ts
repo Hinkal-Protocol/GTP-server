@@ -78,8 +78,14 @@ export interface UnderstandMessageInput {
 
 // recipient: the email the message names as who to send the questions to, whatever else it says; others: the rest
 // of the people it names, who get the same questions in their own requests.
+export interface UnderstoodQuestion {
+  question: string;
+  sharpened: SharpenedQuestion;
+  files?: string[];
+}
+
 export type UnderstoodMessage = (
-  | { intent: typeof MESSAGE_INTENT.question; question: string; sharpened: SharpenedQuestion; files?: string[] }
+  | ({ intent: typeof MESSAGE_INTENT.question } & UnderstoodQuestion)
   | {
       intent: typeof MESSAGE_INTENT.situation;
       lead: string;
@@ -88,7 +94,7 @@ export type UnderstoodMessage = (
       ideaFiles?: Record<string, string[]>;
     }
   | { intent: typeof MESSAGE_INTENT.help; answer: string }
-  | { intent: typeof MESSAGE_INTENT.action; action: ChatAction; answer: string }
+  | { intent: typeof MESSAGE_INTENT.action; action: ChatAction; answer: string; also?: UnderstoodQuestion }
   | { intent: typeof MESSAGE_INTENT.offTopic; answer?: string }
 ) & { recipient?: string; others?: string[]; language?: string };
 
@@ -219,6 +225,8 @@ export interface RequestProgress {
   decidedAt: string | null;
   cancelledAt: string | null;
   checkBlocked: boolean;
+  undelivered: boolean;
+  deliveryDelayed: boolean;
 }
 
 export interface AnalyzeResponse {

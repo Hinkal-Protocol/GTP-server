@@ -629,6 +629,8 @@ export const getRequestProgress = async (req: Request, res: Response) => {
       decidedAt: found.decidedAt?.toISOString() ?? null,
       cancelledAt: found.cancelledAt?.toISOString() ?? null,
       checkBlocked: Boolean(found.checkBlockedAt),
+      undelivered: Boolean(found.undeliveredAt),
+      deliveryDelayed: Boolean(found.deliveryDelayedAt),
     };
     return res.status(HttpStatus.Ok).json(progress);
   } catch (error) {

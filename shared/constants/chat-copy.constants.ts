@@ -107,6 +107,7 @@ export const CHAT_COPY = {
   addedToMany: 'Added {count} questions. {name} will see them.',
   notOffered: 'I’m not sure which questions you mean. Tell me which ones, or type the question.',
   removedOne: 'Removed that question.',
+  removedAskAnother: 'Removed that question. What would you like to ask instead? I can also suggest some.',
   removedMany: 'Removed {count} questions.',
   notInDraft: 'That isn’t among the questions you’re about to send.',
   alreadyAsked: 'That one’s already in your questions.',
@@ -180,7 +181,13 @@ export const CHAT_COPY = {
     '{name} agreed, but the check can’t run because your usage has run out. Get more usage, then ask {name} to run it again.',
   checkBlockedTeam:
     '{name} agreed, but the check can’t run because your team’s usage has run out. Ask {owner} to turn on pay as you go or raise its limit, then ask {name} to run it again.',
+  undelivered:
+    'The email to {name} couldn’t be delivered. Make sure the address is correct, then cancel this request and ask again.',
+  deliveryDelayed:
+    'The email to {name} is taking longer than usual to arrive. Their email provider is holding it for now, so it may take a few minutes.',
   choseNotToAnswer: '{name} chose not to answer.',
+  undeliveredCancelled:
+    'The email to {name} couldn’t be delivered, so your request was cancelled. Check the address and try again.',
   youCancelledIt: 'You cancelled this, so {name} can’t answer it.',
   checkedRecords: 'GTP checked {name}’s records.',
   checkedSoFar: '{answered} of {accepted} checked so far.',
@@ -318,6 +325,7 @@ export const CHAT_COPY = {
   minutesLeftMany: 'About {count} minutes left.',
   runningLong: 'Taking a little longer than usual.',
   usualMinutes: 'This usually takes {from}–{to} minutes.',
+  usualMinutesAbout: 'This usually takes about {count} minutes.',
   pipelineRead: 'Checking privately the accounts and sealing the proof',
   pipelineVerify: 'Making sure nothing in the evidence was changed',
   pipelineFacts: 'Turning what is there into plain facts',
@@ -381,7 +389,6 @@ export const CHAT_COPY = {
   savedRemoveShort: 'Remove',
   saveForLater: 'Save for later',
   unsaveQuestion: 'Remove from saved questions',
-  selectAll: 'Select all',
   chooseAnswer: 'Choose an answer, or type your own below',
   messageLabel: 'Message',
   dropFiles: 'Drop to add to your message',

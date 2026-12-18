@@ -205,6 +205,10 @@ const requestSchema = new Schema<RequestDocument>(
     askerHiddenAt: { type: Date, default: null },
     usageNoticeAt: { type: Date, default: null },
     checkBlockedAt: { type: Date, default: null },
+    undeliveredAt: { type: Date, default: null },
+    deliveryDelayedAt: { type: Date, default: null },
+    inviteMessageIds: { type: [String], default: [], index: true },
+    deliveredMessageIds: { type: [String], default: [] },
     subjectHiddenAt: { type: Date, default: null },
     askerTitle: { type: String, default: null }, // the asker's private name for the chat, shown only to them
     subjectTitle: { type: String, default: null }, // the subject's private name for the chat, shown only to them

@@ -14,6 +14,8 @@ export interface WorkItem {
   title: string;
   body: string;
   participants: string[];
+  to?: string[];
+  cc?: string[];
   at: string;
   url: string | null;
   thread?: string;

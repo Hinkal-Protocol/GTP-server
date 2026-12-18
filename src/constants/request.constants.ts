@@ -78,6 +78,7 @@ export const REQUEST_ERRORS = {
   shareNotFound: 'No one with that email was asked to see this answer.',
   shareDeclined: 'They already declined sharing this answer with that person.',
   shareClosed: 'This answer can no longer be shared.',
+  shareBlocked: 'This person isn’t accepting requests from you.',
   shareChanged: 'Who can see this answer just changed. Try again.',
   shareDecisionInvalid: 'approve must be true or false',
 } as const;

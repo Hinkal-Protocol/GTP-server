@@ -30,6 +30,7 @@ import {
 import { CHECK_DEPTH, mapWithConcurrency, renumberRefs, valuesOrThrow } from '@gtp/shared';
 import { Logger, messageFrom } from '@/functions/utils';
 import { Gemini } from '@/API';
+import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import { citedSenders, senderViewOf } from '../evidence/senders';
 import { periodsCovering } from '../people/check-people';
 
@@ -246,6 +247,7 @@ const factCheck = async (client: Gemini, system: string, input: string, draft: D
     Logger.log(`[fact-check] ${Array.isArray(checked.changes) ? checked.changes.length : 0} changes`);
     return { summary: checked.summary, reasons: checked.reasons };
   } catch (error) {
+    if (isOutOfUsage(error)) throw error;
     Logger.warn(`fact check skipped: ${error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown')}`);
     return draft;
   }
@@ -322,6 +324,7 @@ export const judgeQuestion = async (
 
     return resultFrom(events, summary, reasons);
   } catch (error) {
+    if (isOutOfUsage(error)) throw error;
     // A JSON parse message can echo evidence text, so only its kind is logged.
     Logger.error('Judging failed:', error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown'));
     throw new Error(REQUEST_ERRORS.judgeUnavailable);

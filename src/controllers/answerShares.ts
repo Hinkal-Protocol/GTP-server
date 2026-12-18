@@ -6,6 +6,8 @@ import { hmacText } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { RequestModel } from '@/models';
+import { grantAccessToEmail } from '@/services/access/access';
+import { isBlockedBy } from '@/services/blocked-emails/blocked-emails';
 import { touched } from '@/services/requests/activity';
 import { sendShareApprovedEmail, sendShareAskedEmail } from '@/services/requests/notifications';
 import { requestQuestionView } from '@/services/requests/request-views';
@@ -26,6 +28,9 @@ export const askToShareAnswer = async (req: Request, res: Response) => {
     if (!question) return res.status(HttpStatus.NotFound).json({ error: REQUEST_ERRORS.questionNotFound });
     if (!(await isAskerOf(session, found))) {
       return res.status(HttpStatus.Forbidden).json({ error: REQUEST_ERRORS.shareNotAsker });
+    }
+    if (await isBlockedBy(found.requesterEmail, found)) {
+      return res.status(HttpStatus.Forbidden).json({ error: REQUEST_ERRORS.shareBlocked });
     }
     if (!question.artifact) return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.shareNotAnswered });
     if (found.subjectHiddenAt) return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.shareClosed });
@@ -125,7 +130,10 @@ export const decideAnswerShare = async (req: Request, res: Response) => {
     );
     const saved = updated && findQuestion(updated, question.questionId);
     if (!saved) return res.status(HttpStatus.NotFound).json({ error: REQUEST_ERRORS.shareNotFound });
-    if (newlyApproved) sendShareApprovedEmail(updated, saved, email);
+    if (newlyApproved) {
+      await grantAccessToEmail(email);
+      sendShareApprovedEmail(updated, saved, email);
+    }
     return res.status(HttpStatus.Ok).json(requestQuestionView(updated, saved, true));
   } catch (error) {
     Logger.error('deciding an answer share failed:', error);

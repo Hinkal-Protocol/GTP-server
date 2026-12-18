@@ -16,6 +16,8 @@ import { judgeQuestion } from '../policy/judge';
 import type { Analysis, AskerIdentity, EvidenceCoverage, RawEvidenceItem, SourceProfile, WorkItem } from '@/types';
 import { MILLISECONDS_PER_YEAR } from '@/constants';
 import { firstNameFromNames, questionWithFile } from '@/functions/utils';
+import { holdCheckUsage } from '@/services/usage/gemini-usage';
+import { checkCostOf } from './check-cost';
 
 const coverageOf = (items: RawEvidenceItem[]): EvidenceCoverage => {
   const dates = items.map((item) => item.content.date).sort();
@@ -50,6 +52,7 @@ export const analyze = async (input: {
   const claims = input.claims ?? [];
   const shows = input.shows ?? '';
   const asked = input.predicate?.subject ?? input.predicate?.question;
+  await holdCheckUsage(checkCostOf(items, input.depth));
   await input.onStage?.(CHECK_STAGE.extracting);
   const extraction = await extractEvents(
     items,
@@ -72,8 +75,8 @@ export const analyze = async (input: {
         prior: input.prior ?? '',
         purpose: input.purpose ?? '',
         subjectName: firstNameFromNames([
-          ...(input.subjectNames ?? []),
           ...(input.accountName ? [input.accountName] : []),
+          ...(input.subjectNames ?? []),
         ]),
         ...(claims.length > 0 && { claims }),
         ...(shows && { shows }),

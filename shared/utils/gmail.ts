@@ -3,7 +3,9 @@ import {
   EMAIL_QUOTED_LABEL,
   EMAIL_QUOTED_MAX,
   GMAIL_ATTACHMENT_MAX_BYTES,
+  GMAIL_DRAFT_LABEL,
   GMAIL_FILE_TYPES,
+  GMAIL_FORWARD_SUBJECT_PATTERN,
   GMAIL_QUOTED_REPLY_PATTERN,
   GMAIL_SENT_LABEL,
   GMAIL_THREAD_URL,
@@ -45,11 +47,14 @@ const extractBody = (part: GmailPart | undefined): string => {
 };
 
 // The sender's own text, then the start of the message it quotes, labelled so it is never read as the sender's words.
-const bodyWithQuoted = (text: string): string => {
+const bodyWithQuoted = (text: string, forwarded: boolean): string => {
   const cut = text.search(GMAIL_QUOTED_REPLY_PATTERN);
   if (cut <= 0) return normalizeBody(text, EMAIL_MAX_TEXT);
   const own = normalizeBody(text.slice(0, cut), EMAIL_MAX_TEXT);
-  const quoted = normalizeBody(text.slice(cut).replace(/^[^\S\n]*>+ ?/gm, ''), EMAIL_QUOTED_MAX);
+  const quoted = normalizeBody(
+    text.slice(cut).replace(/^[^\S\n]*>+ ?/gm, ''),
+    forwarded ? EMAIL_MAX_TEXT : EMAIL_QUOTED_MAX,
+  );
   return own && quoted ? `${own}\n\n${EMAIL_QUOTED_LABEL}\n${quoted}` : own;
 };
 
@@ -73,8 +78,12 @@ export const gmailFileParts = (part: GmailPart | undefined): GmailFilePart[] => 
 };
 
 export const gmailMessageToEvidence = (message: GmailMessage): EvidenceItem | null => {
+  if (message.labelIds?.includes(GMAIL_DRAFT_LABEL)) return null;
   const direction = message.labelIds?.includes(GMAIL_SENT_LABEL) ? 'authored' : 'received';
-  const text = bodyWithQuoted(extractBody(message.payload) || message.snippet || '');
+  const text = bodyWithQuoted(
+    extractBody(message.payload) || message.snippet || '',
+    GMAIL_FORWARD_SUBJECT_PATTERN.test(gmailHeader(message, 'Subject')),
+  );
   // An email that only carries a document is still kept, so its attachments have an email to belong to.
   const body = text || (gmailFileParts(message.payload).length ? '(No text; the email only carries attachments.)' : '');
   if (!body) return null;
@@ -91,6 +100,8 @@ export const gmailMessageToEvidence = (message: GmailMessage): EvidenceItem | nu
       direction === 'authored'
         ? splitAddresses(gmailHeader(message, 'To'))
         : splitAddresses(gmailHeader(message, 'From')),
+    to: splitAddresses(gmailHeader(message, 'To')),
+    cc: splitAddresses(gmailHeader(message, 'Cc')),
     at: new Date(Number(message.internalDate ?? Date.now())).toISOString(),
     url: `${GMAIL_THREAD_URL}${message.threadId}`,
     thread: `gmail-${message.threadId}`,

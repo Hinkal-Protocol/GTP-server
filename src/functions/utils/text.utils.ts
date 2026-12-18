@@ -4,13 +4,13 @@ export const firstNameFromNames = (names: string[]): string | undefined =>
 export const addressOf = (participant: string): string =>
   (participant.match(/<([^<>]+)>/)?.[1] ?? participant).trim().toLowerCase();
 
-export const nameFromEmail = (email: string): string =>
-  email
+export const nameFromEmail = (email: string): string => {
+  const words = email
     .split('@')[0]
     .split(/[._-]+/)
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+    .filter(Boolean);
+  return words.length > 1 ? words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : email;
+};
 
 export const firstNameOf = (name: string): string => name.trim().split(/\s+/)[0] || name;
 

@@ -65,6 +65,16 @@ export const emailHasAccess = async (email: string): Promise<boolean> =>
     (await AccountModel.exists({ email, accessGrantedAt: trusted({ $ne: null }) })),
   );
 
+export const grantAccessToEmail = async (email: string): Promise<void> => {
+  if (await emailHasAccess(email)) return;
+  await AccessInviteModel.create({
+    token: hashInviteToken(newInviteToken()),
+    usedByEmail: email,
+    usedAt: new Date(),
+  });
+  await AccountModel.updateOne({ email }, { $set: { accessGrantedAt: new Date() } });
+};
+
 export const hasGuestAccess = async (req: Request): Promise<boolean> => {
   if (!INVITATION_REQUIRED) return true;
   const email = verifiedEmailFrom(req);
