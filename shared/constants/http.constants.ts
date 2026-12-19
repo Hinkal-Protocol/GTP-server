@@ -25,6 +25,8 @@ export const API_ERROR_CODES = {
   questionCancelled: 'question_cancelled',
   usageExhausted: 'usage_exhausted',
   askerOutOfUsage: 'asker_out_of_usage',
+  answererOutOfUsage: 'answerer_out_of_usage',
+  answererTeamOutOfUsage: 'answerer_team_out_of_usage',
   ipUsageLimit: 'ip_usage_limit',
   alreadySubscribed: 'already_subscribed',
   teamPlanEnded: 'team_plan_ended',

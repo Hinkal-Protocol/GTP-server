@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { type HydratedDocument, trusted } from 'mongoose';
-import { GOOGLE_CLIENT_ID } from '@gtp/shared';
+import { GOOGLE_CLIENT_ID, MAX_SIGNED_IN_ACCOUNTS } from '@gtp/shared';
 import {
   GOOGLE_ISSUERS,
   GOOGLE_JWKS_URL,
@@ -8,10 +8,12 @@ import {
   GOOGLE_SESSION_ENDING_EVENTS,
   INVITE_ACCOUNT_PREFIX,
   MILLISECONDS_PER_SECOND,
+  SESSION_COOKIE_MAX_AGE_MS,
+  SESSION_ENTRY_SEPARATOR,
   SESSION_MAX_AGE_MS,
 } from '@/constants';
 import { AccountModel } from '@/models';
-import type { AccountDocument } from '@/types';
+import type { AccountDocument, SessionAccount, SessionEntry } from '@/types';
 
 const googleKeys = createRemoteJWKSet(new URL(GOOGLE_JWKS_URL));
 
@@ -62,19 +64,48 @@ export const accountForSignIn = async (
   return account;
 };
 
-// The signed cookie holds "googleSub:issuedAt", which proves who the user is
+// The signed cookie holds one "googleSub:issuedAt" entry per signed-in account, which proves who the user is
 // without any server-side session record.
-export const sessionCookieValue = (googleSub: string): string => `${googleSub}:${Date.now()}`;
+export const sessionEntry = (googleSub: string): SessionEntry => ({ googleSub, issuedAt: Date.now() });
 
-export const sessionFor = async (cookie: unknown): Promise<HydratedDocument<AccountDocument> | null> => {
-  if (typeof cookie !== 'string') return null;
+export const sessionCookieValue = (entries: SessionEntry[]): string =>
+  entries.map(({ googleSub, issuedAt }) => `${googleSub}:${issuedAt}`).join(SESSION_ENTRY_SEPARATOR);
 
-  const [googleSub, issuedAt] = cookie.split(':');
-  if (!googleSub || !(Date.now() - Number(issuedAt) <= SESSION_MAX_AGE_MS)) return null;
+export const sessionEntriesOf = (cookie: unknown): SessionEntry[] => {
+  if (typeof cookie !== 'string' || !cookie) return [];
+  return cookie
+    .split(SESSION_ENTRY_SEPARATOR)
+    .map((part) => {
+      const [googleSub, issuedAt] = part.split(':');
+      return { googleSub, issuedAt: Number(issuedAt) };
+    })
+    .filter(
+      ({ googleSub, issuedAt }) =>
+        Boolean(googleSub) && Number.isFinite(issuedAt) && Date.now() - issuedAt <= SESSION_COOKIE_MAX_AGE_MS,
+    )
+    .slice(0, MAX_SIGNED_IN_ACCOUNTS);
+};
 
-  const account = await AccountModel.findOne({ googleSub });
-  if (account?.signedOutAt && Number(issuedAt) <= account.signedOutAt.getTime()) return null;
-  return account;
+const isLive = (entry: SessionEntry, account: Pick<AccountDocument, 'signedOutAt'>): boolean =>
+  Date.now() - entry.issuedAt <= SESSION_MAX_AGE_MS &&
+  !(account.signedOutAt && entry.issuedAt <= account.signedOutAt.getTime());
+
+export const sessionFor = async (
+  entry: SessionEntry | undefined,
+): Promise<HydratedDocument<AccountDocument> | null> => {
+  if (!entry) return null;
+  const account = await AccountModel.findOne({ googleSub: entry.googleSub });
+  return account && isLive(entry, account) ? account : null;
+};
+
+export const sessionAccountsOf = async (entries: SessionEntry[]): Promise<SessionAccount[]> => {
+  if (!entries.length) return [];
+  const accounts = await AccountModel.find({ googleSub: trusted({ $in: entries.map(({ googleSub }) => googleSub) }) });
+  const bySub = new Map(accounts.map((account) => [account.googleSub, account]));
+  return entries.flatMap((entry) => {
+    const account = bySub.get(entry.googleSub);
+    return account ? [{ entry, account, live: isLive(entry, account) }] : [];
+  });
 };
 
 // $max keeps the latest sign-out, so an older or redelivered event never signs out a session started after it.

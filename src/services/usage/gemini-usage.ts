@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
+import { API_ERROR_CODES } from '@gtp/shared';
 import { OVERDRAFT_FEATURES, OVERDRAFT_MAX_USD, USAGE_ERRORS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { GeminiUsageModel } from '@/models';
@@ -11,12 +12,15 @@ import { remainingUsd, tokenTotal, usdOf } from './spend';
 interface CallerScope {
   req: Request;
   by?: Promise<string>;
+  answererPays?: boolean;
 }
 
 // Gemini runs deep inside services, so the request that led to a call is carried along with it
 const scopes = new AsyncLocalStorage<CallerScope>();
 
 export const trackGeminiCaller = (req: Request, _res: Response, next: NextFunction): void => scopes.run({ req }, next);
+
+export const unbilled = <T>(run: () => Promise<T>): Promise<T> => scopes.exit(run);
 
 // One lookup per request, however many Gemini calls it makes
 const payerIn = (scope: CallerScope): Promise<string> => {
@@ -26,6 +30,23 @@ const payerIn = (scope: CallerScope): Promise<string> => {
   });
   return scope.by;
 };
+
+export const chargeAnswerer = (payer: string): void => {
+  const scope = scopes.getStore();
+  if (!scope) return;
+  scope.by = Promise.resolve(payer);
+  scope.answererPays = true;
+};
+
+export const answererPays = (): boolean => Boolean(scopes.getStore()?.answererPays);
+
+export const scopedPayerOf = (req: Request): Promise<string> => {
+  const scope = scopes.getStore();
+  return scope ? payerIn(scope) : payerOf(req);
+};
+
+const outOfUsageError = (scope: CallerScope | undefined): Error =>
+  new Error(scope?.answererPays ? USAGE_ERRORS.answererOutOfUsage : USAGE_ERRORS.askerOutOfUsage);
 
 // Best effort: a failed write never breaks the Gemini reply
 export const recordGeminiUsage = async (
@@ -57,8 +78,16 @@ export const recordGeminiUsage = async (
   }
 };
 
+export const isAnswererOutOfUsage = (error: unknown): boolean =>
+  error instanceof Error && error.message === USAGE_ERRORS.answererOutOfUsage;
+
 export const isOutOfUsage = (error: unknown): boolean =>
-  error instanceof Error && error.message === USAGE_ERRORS.askerOutOfUsage;
+  isAnswererOutOfUsage(error) || (error instanceof Error && error.message === USAGE_ERRORS.askerOutOfUsage);
+
+export const outOfUsageReply = (error: unknown): { error: string; code: string } =>
+  isAnswererOutOfUsage(error)
+    ? { error: USAGE_ERRORS.answererOutOfUsage, code: API_ERROR_CODES.answererOutOfUsage }
+    : { error: USAGE_ERRORS.askerOutOfUsage, code: API_ERROR_CODES.askerOutOfUsage };
 
 const checkIn = (scope: CallerScope | undefined): string | null => {
   const questionId = scope?.req.params.questionId;
@@ -69,7 +98,7 @@ export const holdCheckUsage = async (usd: number): Promise<void> => {
   const scope = scopes.getStore();
   const questionId = checkIn(scope);
   if (!scope || !questionId) return;
-  if (!(await holdUsage(await payerIn(scope), questionId, usd))) throw new Error(USAGE_ERRORS.askerOutOfUsage);
+  if (!(await holdUsage(await payerIn(scope), questionId, usd))) throw outOfUsageError(scope);
 };
 
 export const renewCheckHold = async (): Promise<void> => {
@@ -96,6 +125,6 @@ export const assertUsageFor = async (feature: string): Promise<void> => {
   const overdraft = OVERDRAFT_FEATURES.includes(feature);
   const balance = await peekBalance(await payerIn(scope));
   const left = remainingUsd(balance, new Date());
-  if (overdraft && left <= -OVERDRAFT_MAX_USD) throw new Error(USAGE_ERRORS.askerOutOfUsage);
+  if (overdraft && left <= -OVERDRAFT_MAX_USD) throw outOfUsageError(scope);
   if (!overdraft && left <= 0) throw new Error(USAGE_ERRORS.exhaustedCall);
 };

@@ -1,12 +1,14 @@
 import { INVITATION_REQUIRED } from '@gtp/shared';
 import type { Request, Response } from 'express';
 import { type HydratedDocument, trusted } from 'mongoose';
-import { ACCESS_INVITE_COOKIE, ACCESS_INVITE_MAX_AGE_MS } from '@/constants';
+import { ACCESS_INVITE_COOKIE, ACCESS_INVITE_MAX_AGE_MS, INVITE_ACCOUNT_PREFIX } from '@/constants';
 import { clearCookie, setCookie } from '@/functions/http';
 import { nameFromEmail } from '@/functions/utils';
 import { AccessInviteModel, AccountModel } from '@/models';
 import type { AccountDocument } from '@/types';
 import { verifiedEmailFrom } from '../auth/email-code';
+import { sessionAccountsOf } from '../auth/google-auth';
+import { sessionEntriesFrom } from '../auth/session-cookie';
 import { hashInviteToken, newInviteToken } from '../requests/invite';
 
 interface InviteUser {
@@ -89,6 +91,14 @@ export const grantAccessOnEmail = async (req: Request, res: Response, email: str
   clearCookie(res, ACCESS_INVITE_COOKIE);
 };
 
+const isInviteLinkOnly = (account: Pick<AccountDocument, 'googleSub' | 'linkedGoogleSub'>): boolean =>
+  account.googleSub.startsWith(INVITE_ACCOUNT_PREFIX) && !account.linkedGoogleSub;
+
+const signedInWithAccess = async (req: Request): Promise<boolean> =>
+  (await sessionAccountsOf(sessionEntriesFrom(req))).some(
+    ({ live, account }) => live && Boolean(account.accessGrantedAt) && !isInviteLinkOnly(account),
+  );
+
 export const grantAccessOnSignIn = async (
   req: Request,
   res: Response,
@@ -100,6 +110,7 @@ export const grantAccessOnSignIn = async (
 
   const granted =
     (await emailHasAccess(account.email)) ||
+    (await signedInWithAccess(req)) ||
     (held !== null && (await consumeHeldInvite(held, { usedBy: account.googleSub, usedByEmail: account.email })));
   if (granted) account.accessGrantedAt = new Date();
   return granted;

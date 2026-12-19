@@ -34,4 +34,5 @@ export interface UsageSummary {
   anonymous: boolean;
   subscribed: boolean;
   cancelsAt: string | null;
+  canPayForCheck: boolean;
 }

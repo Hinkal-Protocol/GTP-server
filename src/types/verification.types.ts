@@ -16,6 +16,7 @@ export interface ExtractionResult {
 }
 
 export interface CompiledQuestion {
+  secret?: boolean;
   readable?: boolean;
   question?: string;
   answerWith?: string;

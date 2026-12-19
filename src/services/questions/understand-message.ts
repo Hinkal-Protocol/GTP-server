@@ -386,7 +386,8 @@ const ideasFromFiles = async (
       parsed.intent === MESSAGE_INTENT.question &&
       proposed &&
       ownQuestion &&
-      !comparable(context.message).includes(comparable(proposed));
+      !comparable(context.message).includes(comparable(proposed)) &&
+      !inHistory(context.history)(proposed);
     const question = (typed ? ownQuestion : proposed).slice(0, QUESTION_MAX_LENGTH);
     const known = attachedFilesOf([...context.files, ...earlier].filter(isReadableFile).map((file) => file.name));
     const named = known(parsed.question_files);

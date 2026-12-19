@@ -9,6 +9,7 @@ export * from './slack';
 export * from './sleep';
 export * from './text';
 export * from './blog';
-export * from './share';
 export * from './character';
+export * from './character-face';
+export * from './share';
 export * from './name';

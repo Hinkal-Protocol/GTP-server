@@ -1,14 +1,17 @@
 import { PAY_AS_YOU_GO, PAYG_BILL_AT_USD } from '@gtp/shared';
 import type Stripe from 'stripe';
-import { STRIPE_SUBSCRIPTION_STATUS } from '@/constants';
+import { CENTS_PER_USD, STRIPE_SUBSCRIPTION_STATUS, UTM_EVENT, UTM_PAID_CURRENCY } from '@/constants';
 import { Logger } from '@/functions/utils';
+import { TeamModel } from '@/models';
 import { activateTeam } from '@/services/teams/teams';
 import { isTeamPayer, teamIdOfPayer } from '@/services/usage/spend';
+import type { TeamDocument } from '@/types';
 import { endPayg, endPlan, markPaygCanceling, startPlanPeriod, syncPaygPeriod, updatePlan } from './grants';
 import { chargeDraftsOf, chargePaygDraft } from './invoices';
 import { reportPaygUsage } from './meter';
 import { planOfPrice } from './prices';
 import { stripe } from './stripe';
+import { recordUtmActivity } from '../utm/utm';
 
 const secondsToDate = (seconds: number): Date => new Date(seconds * 1000);
 
@@ -85,6 +88,26 @@ export const syncSubscription = async (subscriptionId: string): Promise<void> =>
 const subscriptionOfInvoice = (invoice: Stripe.Invoice): string | null =>
   idOf(invoice.parent?.subscription_details?.subscription);
 
+const recordPaidInvoice = async (invoice: Stripe.Invoice): Promise<void> => {
+  const payer = invoice.parent?.subscription_details?.metadata?.payer;
+  if (!payer || !invoice.id) return;
+  if (invoice.currency !== UTM_PAID_CURRENCY || invoice.amount_paid <= 0) return;
+  try {
+    const email = isTeamPayer(payer)
+      ? (await TeamModel.findOne({ teamId: teamIdOfPayer(payer) }, { ownerEmail: 1 }).lean<TeamDocument>())?.ownerEmail
+      : payer;
+    if (!email) return;
+    recordUtmActivity({
+      email,
+      event: UTM_EVENT.paid,
+      paidUsd: invoice.amount_paid / CENTS_PER_USD,
+      refId: invoice.id,
+    });
+  } catch (error) {
+    Logger.error('recording a paid invoice for utm failed:', error);
+  }
+};
+
 export const fulfillCheckoutSession = async (session: Stripe.Checkout.Session): Promise<void> => {
   const { payer, kind } = session.metadata ?? {};
   const settled = kind === PAY_AS_YOU_GO || session.payment_status === 'paid';
@@ -104,6 +127,7 @@ export const handleStripeEvent = async (event: Stripe.Event): Promise<void> => {
       break;
     case 'invoice.paid':
     case 'invoice.payment_failed': {
+      if (event.type === 'invoice.paid') recordPaidInvoice(event.data.object);
       const subscriptionId = subscriptionOfInvoice(event.data.object);
       if (subscriptionId) await syncSubscription(subscriptionId);
       break;

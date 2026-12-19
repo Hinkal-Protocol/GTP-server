@@ -1,4 +1,5 @@
 import {
+  CHECK_PAYER,
   type InboxRequest,
   type RequestFileMeta,
   type RequestQuestion,
@@ -50,6 +51,11 @@ export const requestQuestionView = (
       }))
     : undefined,
   check: asSubject ? checkStatusOf(question) : null,
+  ...(owner &&
+    !asSubject &&
+    question.artifact &&
+    question.paidBy &&
+    question.paidBy !== CHECK_PAYER.asker && { paidBy: question.paidBy }),
   addedAt: question.addedAt?.toISOString() ?? null,
 });
 
@@ -82,6 +88,7 @@ export const sentRequestView = (row: RequestDocument, subjectName: string, viewe
   unseen: answerUnseenBy(row, viewer.toLowerCase()),
   title: row.askerTitle ?? null,
   checkBlocked: Boolean(row.checkBlockedAt),
+  checkUnblocked: Boolean(row.checkUnblockedAt),
   undelivered: Boolean(row.undeliveredAt),
 });
 
@@ -97,4 +104,5 @@ export const inboxRequestView = (
   unseen: row.questionUnseen,
   title: row.subjectTitle ?? null,
   firstFromAsker,
+  checkUnblocked: Boolean(row.checkUnblockedAt),
 });

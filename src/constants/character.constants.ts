@@ -16,3 +16,5 @@ const PROFILE_PICTURE_URLS: Record<DeploymentMode, string> = {
 
 export const PROFILE_PICTURE_URL = PROFILE_PICTURE_URLS[DEPLOYMENT_MODE];
 export const PROFILE_PICTURE_CACHE = 'public, max-age=31536000, immutable';
+export const CHARACTER_PICTURE_SIZE = 168;
+export const CHARACTER_PICTURE_FOLDER = 'characters/v1';

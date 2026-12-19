@@ -8,6 +8,7 @@ import {
   USAGE_WRITE_RETRIES,
 } from '@/constants';
 import { UsageBalanceModel } from '@/models';
+import { noteUsageBack } from '@/services/requests/usage-notice';
 import { balanceOf } from '@/services/usage/balances';
 import { includedLeftUsd } from '@/services/usage/spend';
 import type { CarriedUsage, PaygPeriod, UsageBalanceDocument } from '@/types';
@@ -70,7 +71,10 @@ export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<
       $inc: { revision: 1 },
     },
   );
-  if (modifiedCount) return;
+  if (modifiedCount) {
+    await noteUsageBack(payer);
+    return;
+  }
   if (attempt >= USAGE_WRITE_RETRIES) throw new Error(`Starting a plan month for ${payer} lost a race`);
   await startPlanPeriod(period, attempt + 1);
 };
@@ -107,6 +111,7 @@ export const endPlan = async (payer: string, subscriptionId: string): Promise<vo
 export const giftUsage = async (payer: string, usd: number): Promise<UsageBalanceDocument> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne({ payer }, { $inc: { giftedUsd: usd, revision: 1 } });
+  await noteUsageBack(payer);
   return balanceOf(payer);
 };
 
@@ -134,7 +139,10 @@ export const syncPaygPeriod = async (period: PaygPeriod, attempt = 0): Promise<b
       $inc: { revision: 1 },
     },
   );
-  if (modifiedCount) return true;
+  if (modifiedCount) {
+    await noteUsageBack(payer);
+    return true;
+  }
   if (attempt >= USAGE_WRITE_RETRIES) throw new Error(`Syncing pay as you go for ${payer} lost a race`);
   return syncPaygPeriod(period, attempt + 1);
 };
@@ -164,4 +172,5 @@ export const markPaygCanceling = async (payer: string, subscriptionId: string): 
 export const setPaygLimit = async (payer: string, limitUsd: number): Promise<void> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne({ payer }, { $set: { paygLimitUsd: limitUsd }, $inc: { revision: 1 } });
+  await noteUsageBack(payer);
 };

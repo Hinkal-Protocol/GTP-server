@@ -1,6 +1,5 @@
 import { Request, Response } from 'express';
 import { EMAIL_PATTERN, HttpStatus } from '@gtp/shared';
-import { profilePictureUrl } from '@/API';
 import { ACCESS_ERRORS, ERROR_MESSAGES } from '@/constants';
 import { joinUrl } from '@/functions/http';
 import { undeliverableReason } from '@/functions/mail';
@@ -9,6 +8,7 @@ import { inviteCapReached, rejectOverCap } from '@/middlewares/rateLimit';
 import { requireSession } from '@/middlewares/requireSession';
 import { AccessInviteModel, WaitlistModel } from '@/models';
 import { consumeInvite, emailHasAccess, holdInvite, inviterOfToken } from '@/services/access/access';
+import { accountPictureOf } from '@/services/auth/account-picture';
 import { sendAccessInviteEmail } from '@/services/access/notifications';
 import { hashInviteToken, newInviteToken } from '@/services/requests/invite';
 import type { AccessInviter } from '@/types';
@@ -59,7 +59,7 @@ export const createAccessInvite = async (req: Request, res: Response) => {
     return await respondWithInvite(req, res, session.googleSub, {
       name: session.displayName || nameFromEmail(session.email),
       email: session.email,
-      picture: session.picture ? profilePictureUrl(session.picture) : null,
+      picture: await accountPictureOf({ googleSub: session.googleSub }),
     });
   } catch (error) {
     Logger.error('creating an access invite failed:', error);

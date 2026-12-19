@@ -17,3 +17,4 @@ export * from './blog-preview.model';
 export * from './people-check.model';
 export * from './team.model';
 export * from './team-member.model';
+export * from './utm-event.model';

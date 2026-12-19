@@ -1,13 +1,13 @@
 import { Request, Response } from 'express';
 import { HttpStatus, REQUEST_STATUS } from '@gtp/shared';
 import type { HydratedDocument } from 'mongoose';
-import { ERROR_MESSAGES, INVITE_ERRORS, SESSION_COOKIE, SESSION_MAX_AGE_MS } from '@/constants';
-import { setCookie } from '@/functions/http';
+import { ERROR_MESSAGES, INVITE_ERRORS } from '@/constants';
 import { Logger } from '@/functions/utils';
-import { requireSession, sessionFromRequest } from '@/middlewares/requireSession';
+import { requireSession } from '@/middlewares/requireSession';
 import { RequestModel } from '@/models';
-import { sessionCookieValue } from '@/services/auth/google-auth';
+import { sessionAccountsOf } from '@/services/auth/google-auth';
 import { inviteeAccount } from '@/services/auth/invitee-account';
+import { addSession, hasRoomFor, sessionEntriesFrom } from '@/services/auth/session-cookie';
 import { inviteTokenFilter, isAccepted, isTerminal } from '@/services/requests/invite';
 import { findRequest, isSubjectOf } from '@/services/requests/requests';
 import type { AccountDocument, RequestDoc } from '@/types';
@@ -38,8 +38,14 @@ const bindSubject = async (
     await found.save();
   }
 
-  return res.status(HttpStatus.Ok).json({ requestId: found.requestId, status: found.status });
+  return res
+    .status(HttpStatus.Ok)
+    .json({ requestId: found.requestId, status: found.status, accountId: session.googleSub });
 };
+
+const signedInSubjectOf = async (req: Request, found: NonNullable<RequestDoc>) =>
+  (await sessionAccountsOf(sessionEntriesFrom(req))).find(({ live, account }) => live && isSubjectOf(account, found))
+    ?.account ?? null;
 
 export const acceptInvite = async (req: Request, res: Response) => {
   try {
@@ -47,14 +53,17 @@ export const acceptInvite = async (req: Request, res: Response) => {
     const found = await RequestModel.findOne(inviteTokenFilter(token));
     if (!found) return res.status(HttpStatus.NotFound).json({ error: INVITE_ERRORS.invalidToken });
 
-    const session = await sessionFromRequest(req);
-    if (session) return await bindSubject(found, session, res);
+    const signedIn = await signedInSubjectOf(req, found);
+    if (signedIn) return await bindSubject(found, signedIn, res);
 
     const account = await inviteeAccount(found.subjectEmail);
     if (!isSubjectOf(account, found)) {
       return res.status(HttpStatus.Forbidden).json({ error: INVITE_ERRORS.wrongAccount });
     }
-    setCookie(res, SESSION_COOKIE, sessionCookieValue(account.googleSub), SESSION_MAX_AGE_MS, true);
+    if (!hasRoomFor(req, account.googleSub)) {
+      return res.status(HttpStatus.BadRequest).json({ error: ERROR_MESSAGES.tooManyAccounts });
+    }
+    addSession(req, res, account.googleSub);
     return await bindSubject(found, account, res);
   } catch (error) {
     Logger.error('accepting an invite failed:', error);

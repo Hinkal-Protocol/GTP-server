@@ -53,6 +53,10 @@ export const analyze = async (input: {
   const shows = input.shows ?? '';
   const asked = input.predicate?.subject ?? input.predicate?.question;
   await holdCheckUsage(checkCostOf(items, input.depth));
+  const subjectName = firstNameFromNames([
+    ...(input.accountName ? [input.accountName] : []),
+    ...(input.subjectNames ?? []),
+  ]);
   await input.onStage?.(CHECK_STAGE.extracting);
   const extraction = await extractEvents(
     items,
@@ -62,6 +66,7 @@ export const analyze = async (input: {
     input.subjectNames ?? [],
     input.exclusions ?? '',
     input.depth,
+    subjectName,
   );
   const senders = senderListOf(items, extraction.events);
   const events = withSenders(extraction.events, senders);
@@ -74,10 +79,7 @@ export const analyze = async (input: {
         coverage: { ...coverageOf(items), ...(input.sources?.length && { sources: input.sources }) },
         prior: input.prior ?? '',
         purpose: input.purpose ?? '',
-        subjectName: firstNameFromNames([
-          ...(input.accountName ? [input.accountName] : []),
-          ...(input.subjectNames ?? []),
-        ]),
+        subjectName,
         ...(claims.length > 0 && { claims }),
         ...(shows && { shows }),
         ...(input.depth && { depth: input.depth }),

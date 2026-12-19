@@ -1,6 +1,7 @@
 import type {
   ANSWER_SHARE_STATE,
   CHECK_DEPTH,
+  CHECK_PAYER,
   CHECK_STAGE,
   CHECK_STATE,
   QUESTION_DECISION,
@@ -18,6 +19,8 @@ export type CheckState = (typeof CHECK_STATE)[keyof typeof CHECK_STATE];
 export type CheckStage = (typeof CHECK_STAGE)[keyof typeof CHECK_STAGE];
 
 export type CheckDepth = (typeof CHECK_DEPTH)[keyof typeof CHECK_DEPTH];
+
+export type CheckPayer = (typeof CHECK_PAYER)[keyof typeof CHECK_PAYER];
 
 export type CheckStatus =
   | { state: typeof CHECK_STATE.running; stage?: CheckStage | null }
@@ -64,6 +67,7 @@ export interface RequestQuestion {
   isPublic: boolean;
   shares?: AnswerShare[];
   check?: CheckStatus | null;
+  paidBy?: CheckPayer;
   addedAt: string | null;
 }
 
@@ -93,6 +97,7 @@ export interface IncomingRequest {
   isRequester?: boolean;
   language?: string;
   checkBlocked?: boolean;
+  checkUnblocked?: boolean;
   undelivered?: boolean;
 }
 

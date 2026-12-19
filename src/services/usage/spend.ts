@@ -123,6 +123,10 @@ export const heldUsd = (holds: UsageHold[]): number => holds.reduce((sum, hold) 
 export const holdsAfterSpend = (holds: UsageHold[], questionId: string, usd: number): UsageHold[] =>
   holds.map((hold) => (hold.questionId === questionId ? { ...hold, usd: Math.max(0, hold.usd - usd) } : hold));
 
+export const canStartCheck = (balance: UsageBalanceDocument, now: Date): boolean =>
+  (!isTeamPayer(balance.payer) || planUsable(balance, now)) &&
+  remainingUsd(balance, now) - heldUsd(liveHolds(balance, now)) > CHECK_RESERVE_USD;
+
 const totalUsd = (balance: UsageBalanceDocument, now: Date): number => {
   if (isIpPayer(balance.payer)) return ANON_IP_USD_PER_DAY;
   const monthly = monthRunning(balance, now) ? balance.monthlyUsd : 0;
@@ -198,5 +202,6 @@ export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date): UsageS
     anonymous: isIpPayer(balance.payer),
     subscribed: Boolean(balance.subscriptionId),
     cancelsAt: balance.cancelsAt?.toISOString() ?? null,
+    canPayForCheck: canStartCheck(balance, now),
   };
 };

@@ -20,6 +20,9 @@ import {
   QUESTION_AI_TRACKED_CALLERS,
   QUESTION_AI_WINDOW_MS,
   QUESTION_ERRORS,
+  UTM_VISIT_LIMIT,
+  UTM_VISIT_TRACKED_ADDRESSES,
+  UTM_VISIT_WINDOW_MS,
   WAITLIST_LIMIT,
   WAITLIST_TRACKED_ADDRESSES,
   WAITLIST_WINDOW_MS,
@@ -51,6 +54,8 @@ const addressCap = (limit: number, windowMs: number, tracked: number) => {
 export const inviteCapReached = keyedCap(INVITE_LIMIT, INVITE_WINDOW_MS, INVITE_TRACKED_USERS);
 
 export const waitlistCapReached = addressCap(WAITLIST_LIMIT, WAITLIST_WINDOW_MS, WAITLIST_TRACKED_ADDRESSES);
+
+export const utmVisitCapReached = addressCap(UTM_VISIT_LIMIT, UTM_VISIT_WINDOW_MS, UTM_VISIT_TRACKED_ADDRESSES);
 
 export const emailCodeCapReached = addressCap(
   EMAIL_CODE_ADDRESS_LIMIT,

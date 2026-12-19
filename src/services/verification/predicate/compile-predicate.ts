@@ -15,7 +15,9 @@ const openPredicate = (question: string, restated: string, compiled: CompiledQue
 
 // If it cannot be asked, the question is refused: the invite email would show it to the subject long before
 // the judge's privacy rules apply.
-export const compilePredicate = async (question: string): Promise<{ predicate: Predicate; readable: boolean }> => {
+export const compilePredicate = async (
+  question: string,
+): Promise<{ predicate: Predicate; readable: boolean; secret: boolean }> => {
   const trimmed = question.trim();
 
   try {
@@ -34,6 +36,7 @@ export const compilePredicate = async (question: string): Promise<{ predicate: P
     return {
       predicate: openPredicate(trimmed, text(parsed.question), parsed),
       readable: parsed.readable !== false,
+      secret: parsed.secret === true,
     };
   } catch (error) {
     Logger.error('Screening the ask with the model failed; refusing it:', error);

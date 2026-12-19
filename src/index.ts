@@ -17,6 +17,7 @@ import {
   BASE_URL,
   BLOG_IMAGE_BODY_LIMIT,
   BREVO_WEBHOOK_PATH,
+  CORS_PREFLIGHT_MAX_AGE_SECONDS,
   DB_URI,
   ERROR_MESSAGES,
   EVIDENCE_SELECTION_BODY_LIMIT,
@@ -65,7 +66,7 @@ app.use((_req, res, next) => {
   next();
 });
 app.use(`${BASE_URL.replace(/\/$/, '')}/admin`, cors({ origin: ADMIN_PANEL_ORIGINS }));
-app.use(cors({ origin: [...ALLOWED_WEB_ORIGINS], credentials: true }));
+app.use(cors({ origin: [...ALLOWED_WEB_ORIGINS], credentials: true, maxAge: CORS_PREFLIGHT_MAX_AGE_SECONDS }));
 app.use(cookieParser(SESSION_SECRET));
 app.use(rejectForeignOrigin);
 app.use((_req, res, next) => {

@@ -7,12 +7,35 @@ import type { User } from './user.types';
 export interface SessionResponse {
   user: User | null;
   guestAccess?: boolean;
+  expiredSessions?: boolean;
+}
+
+export interface SignedInAccount {
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl: string | null;
+  expired: boolean;
+  waiting: number;
+  newAnswers: number;
+}
+
+export interface SignedInAccountsResponse {
+  accounts: SignedInAccount[];
+}
+
+export interface SignOutInput {
+  accountId?: string;
 }
 
 export interface CreateRequestQuestionInput {
   question: string;
   files?: ChatFileInput[];
   fileIds?: string[];
+}
+
+export interface AddQuestionsInput {
+  questions: CreateRequestQuestionInput[];
 }
 
 export interface UploadDraftFileInput {
@@ -205,6 +228,11 @@ export interface DeliverabilityResponse {
 }
 
 // The latest activity on each side, so the client refetches its request lists only when something changed.
+export interface RequestsAttention {
+  waiting: number;
+  newAnswers: number;
+}
+
 export interface RequestsActivity {
   sent: string | null;
   received: string | null;

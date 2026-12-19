@@ -4,6 +4,7 @@ import { GEMINI_MODEL, SHARE_LINES_MAX_TOKENS, SHARE_LINES_PROMPT } from '@/cons
 import { Logger } from '@/functions/utils';
 import type { QuestionRecord, ShareLinesRecord } from '@/types';
 import { askerWording } from '../requests/requests';
+import { unbilled } from '../usage/gemini-usage';
 
 const lineOf = (value: unknown): string => (typeof value === 'string' ? withoutRefs(value).trim() : '');
 
@@ -14,20 +15,22 @@ export const writeShareLines = async (
   const summary = question.artifact?.disclosure.summary;
   if (!summary) return null;
   try {
-    const reply = await new Gemini().chat({
-      model: GEMINI_MODEL,
-      feature: 'share_lines',
-      max_tokens: SHARE_LINES_MAX_TOKENS,
-      system: SHARE_LINES_PROMPT,
-      content: [
-        `QUESTION: ${askerWording(question)}`,
-        subjectName && `SUBJECT_NAME: ${subjectName}`,
-        `ANSWER: ${withoutRefs(summary)}`,
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
-      json: true,
-    });
+    const reply = await unbilled(() =>
+      new Gemini().chat({
+        model: GEMINI_MODEL,
+        feature: 'share_lines',
+        max_tokens: SHARE_LINES_MAX_TOKENS,
+        system: SHARE_LINES_PROMPT,
+        content: [
+          `QUESTION: ${askerWording(question)}`,
+          subjectName && `SUBJECT_NAME: ${subjectName}`,
+          `ANSWER: ${withoutRefs(summary)}`,
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        json: true,
+      }),
+    );
     const { own, named } = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as {
       own?: unknown;
       named?: unknown;

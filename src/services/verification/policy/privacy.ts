@@ -8,6 +8,9 @@ import {
   PHONE_LIKE,
   SECRET_TOPIC,
   SECRETS,
+  SENTENCE_START,
+  SUBJECT_FALLBACK,
+  SUBJECT_PLACEHOLDER,
   WEB_LINK,
 } from '@/constants';
 
@@ -20,6 +23,14 @@ export const isWithheldEvent = (event: EvidenceEvent, depth?: CheckDepth): boole
 };
 
 export const excludedLine = (exclusions = ''): string => (exclusions ? `EXCLUDED: ${JSON.stringify(exclusions)}` : '');
+
+const fallbackAt = (text: string, offset: number): string =>
+  SENTENCE_START.test(text.slice(0, offset))
+    ? SUBJECT_FALLBACK.charAt(0).toUpperCase() + SUBJECT_FALLBACK.slice(1)
+    : SUBJECT_FALLBACK;
+
+export const withSubjectName = (text: string, subjectName?: string): string =>
+  text.replace(SUBJECT_PLACEHOLDER, (_placeholder: string, offset: number) => subjectName || fallbackAt(text, offset));
 
 const digitCount = (text: string): number => text.replace(/\D/g, '').length;
 

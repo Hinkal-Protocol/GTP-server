@@ -36,6 +36,30 @@ export const deleteProfilePicture = async (name: string): Promise<void> => {
   await pictures.file(name).delete({ ignoreNotFound: true });
 };
 
+const isNotFound = (error: unknown): boolean => {
+  const { code, status } = (error ?? {}) as { code?: unknown; status?: unknown };
+  return code === 404 || status === 404;
+};
+
+// file.exists() in @google-cloud/storage 9 rethrows a 404: it reads err.status, but the error carries the 404 in code.
+export const profilePictureExists = async (name: string): Promise<boolean> => {
+  try {
+    await pictures.file(name).getMetadata();
+    return true;
+  } catch (error) {
+    if (isNotFound(error)) return false;
+    throw error;
+  }
+};
+
+export const saveCharacterPicture = async (name: string, png: Buffer): Promise<void> => {
+  await pictures.file(name).save(png, {
+    resumable: false,
+    contentType: 'image/png',
+    metadata: { cacheControl: PROFILE_PICTURE_CACHE },
+  });
+};
+
 export const saveRequestFileBytes = async (fileId: string, data: Buffer): Promise<void> => {
   const sealed = encryptBuffer(data);
   if (!sealed) throw new Error('Request file could not be encrypted');

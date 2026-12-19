@@ -1,6 +1,7 @@
 import type {
   AnswerShareState,
   CheckDepth,
+  CheckPayer,
   CheckStage,
   CheckState,
   QuestionDecision,
@@ -40,6 +41,14 @@ export const CHECK_DEPTH = {
 } as const;
 
 export const CHECK_DEPTH_VALUES: readonly CheckDepth[] = Object.values(CHECK_DEPTH);
+
+export const CHECK_PAYER = {
+  asker: 'asker',
+  answerer: 'answerer',
+  team: 'team',
+} as const;
+
+export const CHECK_PAYER_VALUES: readonly CheckPayer[] = Object.values(CHECK_PAYER);
 
 export const CHECK_HEARTBEAT_MS = 30_000;
 export const CHECK_READING_MAX_MINUTES = 15;

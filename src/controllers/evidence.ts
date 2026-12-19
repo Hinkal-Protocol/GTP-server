@@ -1,11 +1,11 @@
 import { Request, Response } from 'express';
-import { API_ERROR_CODES, type GmailHeadersInput, type GranolaMeetingsInput, HttpStatus } from '@gtp/shared';
-import { ERROR_MESSAGES, REQUEST_ERRORS, USAGE_ERRORS } from '@/constants';
+import { type GmailHeadersInput, type GranolaMeetingsInput, HttpStatus } from '@gtp/shared';
+import { ERROR_MESSAGES, REQUEST_ERRORS } from '@/constants';
 import { Logger, questionWithFile } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { findQuestion, findRequest } from '@/services/requests/requests';
 import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
-import { isOutOfUsage } from '@/services/usage/gemini-usage';
+import { isAnswererOutOfUsage, isOutOfUsage, outOfUsageReply } from '@/services/usage/gemini-usage';
 import { priorFor } from '@/services/verification/memory/prior';
 import { gmailHeadersFrom } from '@/services/verification/evidence/gmail-headers';
 import { granolaMeetingsFrom } from '@/services/verification/evidence/granola-meetings';
@@ -35,10 +35,8 @@ const evidenceSelection = async <I, T>(
     return res.status(HttpStatus.Ok).json(result);
   } catch (error) {
     if (isOutOfUsage(error)) {
-      await noteCheckBlockedForUsage(String(req.params.requestId));
-      return res
-        .status(HttpStatus.PaymentRequired)
-        .json({ error: USAGE_ERRORS.askerOutOfUsage, code: API_ERROR_CODES.askerOutOfUsage });
+      if (!isAnswererOutOfUsage(error)) await noteCheckBlockedForUsage(String(req.params.requestId));
+      return res.status(HttpStatus.PaymentRequired).json(outOfUsageReply(error));
     }
     Logger.error('choosing evidence failed');
     return res.status(HttpStatus.BadGateway).json({ error: ERROR_MESSAGES.unexpected });

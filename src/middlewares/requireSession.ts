@@ -1,14 +1,18 @@
 import { HttpStatus, INVITATION_REQUIRED } from '@gtp/shared';
 import { NextFunction, Request, Response } from 'express';
 import { HydratedDocument } from 'mongoose';
-import { ACCESS_ERRORS, ERROR_MESSAGES, SESSION_COOKIE } from '@/constants';
+import { ACCESS_ERRORS, ERROR_MESSAGES } from '@/constants';
 import { hasGuestAccess, heldInviteFrom } from '@/services/access/access';
 import { verifiedEmailFrom } from '@/services/auth/email-code';
-import { sessionFor } from '@/services/auth/google-auth';
+import { sessionAccountsOf, sessionFor } from '@/services/auth/google-auth';
+import { activeEntryOf, chosenAccountOf, sessionEntriesFrom } from '@/services/auth/session-cookie';
 import type { AccountDocument, Caller } from '@/types';
 
-export const sessionFromRequest = (req: Request): Promise<HydratedDocument<AccountDocument> | null> =>
-  sessionFor(req.signedCookies?.[SESSION_COOKIE]);
+export const sessionFromRequest = async (req: Request): Promise<HydratedDocument<AccountDocument> | null> => {
+  const entries = sessionEntriesFrom(req);
+  if (chosenAccountOf(req)) return sessionFor(activeEntryOf(req, entries));
+  return (await sessionAccountsOf(entries)).find(({ live }) => live)?.account ?? null;
+};
 
 export const callerOf = async (req: Request): Promise<Caller | null> => {
   const session = await sessionFromRequest(req);

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import {
+  type AddQuestionsInput,
   ANSWER_SHARE_STATE,
   API_ERROR_CODES,
   CHAT_FILES_MAX,
@@ -23,6 +24,7 @@ import {
   REQUEST_QUESTIONS_MAX,
   REQUEST_STATUS,
   type RequestProgress,
+  type RequestsAttention,
   type SentToMany,
 } from '@gtp/shared';
 import { trusted } from 'mongoose';
@@ -41,6 +43,7 @@ import {
   REQUEST_LIST_LIMIT,
   REQUEST_SEARCH_MAX_LENGTH,
   TEAM_ERRORS,
+  UTM_EVENT,
 } from '@/constants';
 import { deleteShareImage } from '@/API';
 import { PredicateUnavailableError } from '@/errors';
@@ -80,6 +83,7 @@ import { PERSONAL_SPACE, type Space, spaceOf } from '@/services/teams/space';
 import { teamFacesOf } from '@/services/teams/teams';
 import { usageRevisionOf } from '@/services/usage/balances';
 import { teamPayer } from '@/services/usage/spend';
+import { recordUtmActivity } from '@/services/utm/utm';
 import {
   askerScope,
   askerWording,
@@ -106,6 +110,8 @@ import {
   subjectCharacterOf,
   subjectNameOf,
   subjectNames,
+  unseenAnswerContactCount,
+  waitingContactCount,
   waitingInChat,
 } from '@/services/requests/requests';
 import type { QuestionRecord, RequestDocument, RequestFileDocument } from '@/types';
@@ -113,13 +119,14 @@ import { compilePredicate } from '@/services/verification/predicate/compile-pred
 
 const questionRecordFrom = async (
   input: CreateRequestQuestionInput,
-): Promise<{ record: QuestionRecord; readable: boolean } | null> => {
+): Promise<{ record: QuestionRecord; readable: boolean; secret: boolean } | null> => {
   const asked = (typeof input?.question === 'string' ? input.question : '').trim();
   if (!asked) return null;
 
-  const { predicate, readable } = await compilePredicate(asked);
+  const { predicate, readable, secret } = await compilePredicate(asked);
   return {
     readable,
+    secret,
     record: {
       questionId: newQuestionId(),
       shareCode: newShareCode(),
@@ -254,6 +261,10 @@ const compileQuestions = async (
   if (compiled.some((question) => question === null)) {
     return { status: HttpStatus.BadRequest, error: REQUEST_ERRORS.questionRequired };
   }
+  const secrets = compiled.flatMap((question, index) => (question?.secret ? [index] : []));
+  if (secrets.length) {
+    return unreadableAt(secrets, QUESTION_ERRORS.questionSecret, QUESTION_ERRORS.questionsSecret, compiled.length);
+  }
   const nonsense = compiled.flatMap((question, index) => (question?.readable ? [] : [index]));
   if (nonsense.length) {
     return unreadableAt(
@@ -315,6 +326,12 @@ const openRequest = async (
   });
   if (!created) return null;
   notePurpose(created);
+  recordUtmActivity({
+    email: owner.requesterEmail,
+    event: UTM_EVENT.questions,
+    questionCount: questions.length,
+    refId: created.requestId,
+  });
   await sendInviteEmail(created, followUp);
   return created;
 };
@@ -424,6 +441,7 @@ const joinWaiting = async (
     { new: true },
   );
   if (!updated) return REQUEST_ERRORS.addAfterAccept;
+  recordUtmActivity({ email: session.email, event: UTM_EVENT.questions, questionCount: fresh.length });
   await sendAddedQuestionEmail(updated, fresh.length);
   return updated;
 };
@@ -694,6 +712,25 @@ export const getRequestsActivity = async (req: Request, res: Response) => {
   }
 };
 
+export const getRequestsAttention = async (req: Request, res: Response) => {
+  try {
+    const session = await requireSession(req, res);
+    if (!session) return undefined;
+
+    const space = await spaceOrRefuse(req, res, session);
+    if (!space) return undefined;
+
+    const [waiting, newAnswers] = await Promise.all([
+      waitingContactCount(session),
+      unseenAnswerContactCount(ownerIn(session, space)),
+    ]);
+    return res.status(HttpStatus.Ok).json({ waiting, newAnswers } satisfies RequestsAttention);
+  } catch (error) {
+    Logger.error('loading request attention failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
+  }
+};
+
 export const listSentRequests = async (req: Request, res: Response) => {
   try {
     const session = await requireSession(req, res);
@@ -952,24 +989,32 @@ export const addQuestion = async (req: Request, res: Response) => {
       return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.addAfterAccept });
     }
 
-    const input = (req.body ?? {}) as CreateRequestQuestionInput;
-    const invalid = checkQuestionInputs([input]);
+    const { questions: inputs } = (req.body ?? {}) as AddQuestionsInput;
+    const invalid = checkQuestionInputs(inputs);
     if (invalid) return res.status(invalid.status ?? HttpStatus.BadRequest).json({ error: invalid.error });
-    const asked = typeof input.question === 'string' ? comparable(input.question) : '';
-    const repeated = found.questions.some(
-      (question) => question.decision !== QUESTION_DECISION.cancelled && comparable(askerWording(question)) === asked,
+    const taken = new Set(
+      found.questions
+        .filter((question) => question.decision !== QUESTION_DECISION.cancelled)
+        .map((question) => comparable(askerWording(question))),
     );
-    if (asked && repeated) return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.alreadyAsked });
+    const repeated = inputs.findIndex(
+      (input) => typeof input?.question === 'string' && taken.has(comparable(input.question)),
+    );
+    if (repeated >= 0) {
+      return res
+        .status(HttpStatus.Conflict)
+        .json({ error: numberedError(REQUEST_ERRORS.alreadyAsked, [repeated], inputs.length) });
+    }
     // Counts cancelled ones too, so adding and cancelling can't keep emailing the subject.
-    if (found.questions.length >= REQUEST_QUESTIONS_MAX) {
+    if (found.questions.length + inputs.length > REQUEST_QUESTIONS_MAX) {
       return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.questionsTooMany });
     }
     const {
-      questions: [record] = [],
+      questions: records = [],
       status,
       ...refused
-    } = await compileQuestions([input], session.googleSub, session.email.toLowerCase());
-    if (!record) return res.status(status ?? HttpStatus.BadRequest).json(refused);
+    } = await compileQuestions(inputs, session.googleSub, session.email.toLowerCase());
+    if (!records.length) return res.status(status ?? HttpStatus.BadRequest).json(refused);
 
     const updated = await RequestModel.findOneAndUpdate(
       {
@@ -978,14 +1023,15 @@ export const addQuestion = async (req: Request, res: Response) => {
         'questions.decision': trusted({ $nin: RESPONDED_DECISIONS }),
       },
       {
-        $push: { questions: { ...record, addedAt: new Date() } },
+        $push: { questions: { $each: records.map((record) => ({ ...record, addedAt: new Date() })) } },
         $set: { questionUnseen: true, ...touched() },
       },
       { new: true },
     );
     if (!updated) return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.addAfterAccept });
+    recordUtmActivity({ email: session.email, event: UTM_EVENT.questions, questionCount: records.length });
 
-    await sendAddedQuestionEmail(updated);
+    await sendAddedQuestionEmail(updated, records.length);
 
     return res.status(HttpStatus.Created).json(sentRequestView(updated, await subjectNameOf(updated), session.email));
   } catch (error) {

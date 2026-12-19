@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { BLOCKED_EMAILS_MAX, type BlockedEmailBody, EMAIL_PATTERN, HttpStatus } from '@gtp/shared';
 import { BLOCKED_EMAIL_ERRORS, ERROR_MESSAGES } from '@/constants';
+import { undeliverableReason } from '@/functions/mail';
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { BlockedEmailModel } from '@/models';
@@ -38,6 +39,8 @@ export const setBlockedEmail = async (req: Request, res: Response) => {
     }
     if (await BlockedEmailModel.exists(blockedEmailMatch(session.googleSub, address)))
       return res.status(HttpStatus.Conflict).json({ error: BLOCKED_EMAIL_ERRORS.already });
+    if (await undeliverableReason(address))
+      return res.status(HttpStatus.BadRequest).json({ error: BLOCKED_EMAIL_ERRORS.invalid });
     const refused = await blockEmail(session, address);
     if (refused) return res.status(HttpStatus.UnprocessableEntity).json({ error: refused });
     return res.status(HttpStatus.Ok).json({ ok: true });

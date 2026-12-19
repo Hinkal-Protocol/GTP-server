@@ -1,5 +1,5 @@
 import { CHARACTER_DEFAULT_COLOURS, CHARACTER_FACES, CHARACTER_SHAPES } from '../constants';
-import type { CharacterLook } from '../types';
+import type { CharacterLook, CharacterPolar } from '../types';
 
 /* eslint-disable no-bitwise */
 const hashOf = (text: string): number => {
@@ -26,3 +26,10 @@ export const defaultCharacterLook = (key: string): CharacterLook => {
 };
 
 /* eslint-enable no-bitwise */
+
+export const characterPolarPath = ({ cx, cy, base, amount, lobes, turn }: CharacterPolar): string =>
+  `M${Array.from({ length: 120 }, (_, i) => {
+    const t = (i / 120) * Math.PI * 2;
+    const r = base + amount * Math.cos(lobes * (t + turn));
+    return `${(cx + r * Math.cos(t)).toFixed(2)} ${(cy + r * Math.sin(t)).toFixed(2)}`;
+  }).join('L')}Z`;

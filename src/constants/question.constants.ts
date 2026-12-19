@@ -48,7 +48,7 @@ export const CHAT_COPY_NOTES: Record<string, string> = {
   continue: 'button that moves on to the next step',
   cardExcluded: '{list} is a short phrase GTP wrote, such as "a colleague’s health"',
   cardExcludedOwn: '{list} is a short phrase GTP wrote, such as "a colleague’s health"',
-  exclusionsPreview: '{note} is a short phrase GTP wrote, such as "a colleague’s health"',
+  exclusionsSees: 'small label above the exact line the questioner will see under each answer',
   cardNoteAdd: 'button that sends the person’s own note on an answer',
   cardNoteSave: 'button that saves the changed note',
   cardNoteEdit: 'button that opens the note for changes',
@@ -185,6 +185,10 @@ export const QUESTION_ERRORS = {
   fileNotFound: 'That file was not found.',
   questionUnreadable: 'GTP can’t make sense of that question, so it can’t be sent. Reword it or remove it.',
   questionsUnreadable: 'GTP can’t make sense of those questions, so they can’t be sent. Reword or remove them.',
+  questionSecret:
+    'GTP never asks for passwords, keys or other secrets, so that question can’t be sent. Reword it or remove it.',
+  questionsSecret:
+    'GTP never asks for passwords, keys or other secrets, so those questions can’t be sent. Reword or remove them.',
   language: 'That language isn’t supported.',
   copyUnavailable: 'The chat isn’t available in that language right now.',
 };

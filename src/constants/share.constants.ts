@@ -2,6 +2,7 @@ import path from 'node:path';
 import { DEPLOYMENT_MODE, DEPLOYMENT_MODES, type DeploymentMode } from '@gtp/shared';
 
 export const SHARE_LINES_MAX_TOKENS = 600;
+export const SHARE_LINES_MAX_TRIES = 2;
 
 export const SHARE_IMAGE_WIDTH = 1200;
 export const SHARE_IMAGE_HEIGHT = 630;

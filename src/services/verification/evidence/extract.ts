@@ -1,5 +1,8 @@
 import {
   type CheckDepth,
+  GRANOLA_RECORDER_LABEL,
+  GRANOLA_SPEAKER_LINE,
+  GRANOLA_TRANSCRIPT_TITLE,
   isSlackChannelLabel,
   mapWithConcurrency,
   SLACK_SUBJECT_MENTION,
@@ -188,6 +191,20 @@ const lineWithParents = (lines: string[], index: number): string => {
   return kept.join('\n');
 };
 
+const speakerAbove = (lines: string[], index: number): string =>
+  lines.slice(0, index).findLast((line) => GRANOLA_SPEAKER_LINE.test(line)) ?? '';
+
+// A spoken line can look like a label ("Question for Dana:"), so a label is the subject's only when it is their name alone.
+const isSubjectLabel = (label: string, tokens: string[], recordedBySubject: boolean): boolean => {
+  if (label === GRANOLA_RECORDER_LABEL) return recordedBySubject;
+  const words = label
+    .slice(0, -1)
+    .toLowerCase()
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  return words.length > 0 && words.every((word) => tokens.includes(word));
+};
+
 const isOthersChannelPost = (item: RawEvidenceItem, subjectId: string): boolean =>
   item.provenance.source === 'slack' &&
   item.content.from !== subjectId &&
@@ -198,8 +215,11 @@ const postNamesSubject = (item: RawEvidenceItem, tokens: string[]): boolean =>
 
 // Meeting notes and other people's channel posts hold everyone's words, and the model tends to credit them to whoever
 // recorded or can read them. There a fact is the subject's only when a line the model cites for it (its subject line or
-// its quote), or the bullet that line sits under, really is in the item and names them. The model rewrites Slack markup
-// when it copies a line, so a channel post whose cited lines cannot be found counts when the post itself names them.
+// its quote), or the bullet that line sits under, really is in the item and names them. In a transcript a speaker label
+// alone ties no fact to them, nor does the header above the first label (title, participants): a cited line counts when
+// it names them, and lines under their own label count only when every cited line is theirs, so their reply to another
+// speaker never makes that speaker's words theirs. The model rewrites Slack markup when it copies a line, so a channel
+// post whose cited lines cannot be found counts when the post itself names them.
 const isTiedToSubject = (
   item: RawEvidenceItem,
   subjectId: string,
@@ -210,12 +230,25 @@ const isTiedToSubject = (
   if (!isMeeting && !isOthersChannelPost(item, subjectId)) return true;
 
   const lines = item.content.body.split('\n');
-  const found = cited.flatMap((line) => {
+  const matches = cited.flatMap((line) => {
     const target = comparable(line ?? '').slice(0, QUOTE_MATCH_LENGTH);
     if (target.length < QUOTE_MATCH_MIN_LENGTH) return [];
-    const index = lines.findIndex((entry) => comparable(entry).includes(target));
-    return index >= 0 ? [index] : [];
+    return [lines.findIndex((entry) => comparable(entry).includes(target))];
   });
+  if (item.content.subject?.startsWith(`${GRANOLA_TRANSCRIPT_TITLE}:`)) {
+    const firstLabel = lines.findIndex((line) => GRANOLA_SPEAKER_LINE.test(line));
+    const spoken = matches.filter(
+      (index) => index < 0 || (index > firstLabel && !GRANOLA_SPEAKER_LINE.test(lines[index])),
+    );
+    return (
+      spoken.some((index) => index >= 0 && mentions(lines[index], tokens)) ||
+      (spoken.length > 0 &&
+        spoken.every(
+          (index) => index >= 0 && isSubjectLabel(speakerAbove(lines, index), tokens, item.content.from === subjectId),
+        ))
+    );
+  }
+  const found = matches.filter((index) => index >= 0);
   if (found.length) return found.some((index) => mentions(lineWithParents(lines, index), tokens));
   return !isMeeting && postNamesSubject(item, tokens);
 };
@@ -223,7 +256,11 @@ const isTiedToSubject = (
 const fallbackEvents = (items: RawEvidenceItem[], subjectId: string, subjectNames: string[]): EvidenceEvent[] => {
   const tokens = subjectTokensOf(subjectId, subjectNames);
   return heuristicEvents(
-    items.filter((item) => !isOthersChannelPost(item, subjectId) || postNamesSubject(item, tokens)),
+    items.filter(
+      (item) =>
+        item.provenance.source !== 'granola' &&
+        (!isOthersChannelPost(item, subjectId) || postNamesSubject(item, tokens)),
+    ),
     subjectId,
   );
 };
@@ -234,6 +271,7 @@ const extractFromItems = async (
   question: string,
   asker: AskerIdentity | null,
   subjectNames: string[],
+  subjectName: string | undefined,
   exclusions: string,
   system: string,
   client: Gemini,
@@ -268,7 +306,7 @@ const extractFromItems = async (
     details: read,
     max_tokens: EXTRACTION_MAX_TOKENS,
     system,
-    content: `QUESTION: ${question || '(none given)'}\nSUBJECT: ${subjectId}\nSUBJECT_NAMES: ${subjectNames.join('; ') || 'unknown'}\nASKER: ${asker ? `${asker.name} <${asker.email}>` : 'unknown'}${exclusions ? `\n${excludedLine(exclusions)}` : ''}${files.length ? `\nFILES (attached in this order): ${files.map((file) => file.id).join(', ')}` : ''}\n\nITEMS:\n${JSON.stringify(payload)}`,
+    content: `QUESTION: ${question || '(none given)'}\nSUBJECT: ${subjectId}\nSUBJECT_NAMES: ${subjectNames.join('; ') || 'unknown'}${subjectName ? `\nSUBJECT_NAME: ${subjectName}` : ''}\nASKER: ${asker ? `${asker.name} <${asker.email}>` : 'unknown'}${exclusions ? `\n${excludedLine(exclusions)}` : ''}${files.length ? `\nFILES (attached in this order): ${files.map((file) => file.id).join(', ')}` : ''}\n\nITEMS:\n${JSON.stringify(payload)}`,
     ...(files.length > 0 && { files: files.map(({ mimeType, data }) => ({ mimeType, data })) }),
     json: true,
   });
@@ -333,19 +371,30 @@ const extractBatch = async (
   question: string,
   asker: AskerIdentity | null,
   subjectNames: string[],
+  subjectName: string | undefined,
   exclusions: string,
   system: string,
   client: Gemini,
 ): Promise<EvidenceEvent[]> => {
   try {
-    return await extractFromItems(items, subjectId, question, asker, subjectNames, exclusions, system, client);
+    return await extractFromItems(
+      items,
+      subjectId,
+      question,
+      asker,
+      subjectNames,
+      subjectName,
+      exclusions,
+      system,
+      client,
+    );
   } catch (error) {
     if (items.length < 2 || isOutOfUsage(error)) throw error;
     Logger.warn('extraction batch failed, retrying in halves');
     const middle = Math.ceil(items.length / 2);
     const halves = await Promise.allSettled(
       [items.slice(0, middle), items.slice(middle)].map((half) =>
-        extractFromItems(half, subjectId, question, asker, subjectNames, exclusions, system, client),
+        extractFromItems(half, subjectId, question, asker, subjectNames, subjectName, exclusions, system, client),
       ),
     );
     const kept = halves.flatMap((half) => (half.status === 'fulfilled' ? [half.value] : []));
@@ -413,6 +462,7 @@ export const extractEvents = async (
   subjectNames: string[] = [],
   exclusions = '',
   depth?: CheckDepth,
+  subjectName?: string,
 ): Promise<ExtractionResult> => {
   try {
     const client = new Gemini();
@@ -421,7 +471,7 @@ export const extractEvents = async (
 
     const batches = batchesOf(worthReading);
     const settled = await mapWithConcurrency(batches, EXTRACTION_CONCURRENCY, (batch) =>
-      extractBatch(batch, subjectId, question, asker, subjectNames, exclusions, system, client),
+      extractBatch(batch, subjectId, question, asker, subjectNames, subjectName, exclusions, system, client),
     );
     if (!subjectNames.length) Logger.warn('[extract] no names found for the subject; meeting facts are not checked');
 

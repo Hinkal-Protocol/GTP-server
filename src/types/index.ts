@@ -10,3 +10,5 @@ export * from './attestor.types';
 export * from './usage.types';
 export * from './team.types';
 export * from './share.types';
+export * from './session.types';
+export * from './utm.types';

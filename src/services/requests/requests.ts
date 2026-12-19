@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { type CharacterLook, CHECK_STATE, REQUEST_STATUS, TERMINAL_STATUSES } from '@gtp/shared';
+import { ANSWER_SHARE_STATE, type CharacterLook, CHECK_STATE, REQUEST_STATUS, TERMINAL_STATUSES } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import {
   CHECK_STALE_MS,
@@ -33,9 +33,28 @@ export const findQuestion = <T extends { questions: QuestionRecord[] }>(
   questionId: string | string[],
 ): QuestionRecord | undefined => request.questions.find((question) => question.questionId === String(questionId));
 
+const latestCheckTimeout = async (filter: Record<string, unknown>): Promise<number> => {
+  const timedOut = {
+    'check.state': CHECK_STATE.running,
+    'check.aliveAt': { $lt: new Date(Date.now() - CHECK_STALE_MS) },
+  };
+  const [row] = await RequestModel.aggregate<{ latest: Date }>([
+    { $match: { $and: [filter, { questions: { $elemMatch: timedOut } }] } },
+    { $unwind: '$questions' },
+    { $replaceWith: '$questions' },
+    { $match: timedOut },
+    { $group: { _id: null, latest: { $max: '$check.aliveAt' } } },
+  ]);
+  return row ? row.latest.getTime() + CHECK_STALE_MS : 0;
+};
+
 export const latestActivity = async (filter: Record<string, unknown>): Promise<string | null> => {
-  const row = await RequestModel.findOne(filter, { activityAt: 1 }).sort({ activityAt: -1 }).lean();
-  return row?.activityAt.toISOString() ?? null;
+  const [row, checkTimeout] = await Promise.all([
+    RequestModel.findOne(filter, { activityAt: 1 }).sort({ activityAt: -1 }).lean(),
+    latestCheckTimeout(filter),
+  ]);
+  const latest = Math.max(row?.activityAt.getTime() ?? 0, checkTimeout);
+  return latest ? new Date(latest).toISOString() : null;
 };
 
 type InboxOwner = Pick<AccountDocument, 'email' | 'googleSub'>;
@@ -251,6 +270,41 @@ export const receivedRequestsPage = async (
   );
 };
 
+const pendingFilter = () => ({
+  status: trusted({ $nin: TERMINAL_STATUSES }),
+  questions: trusted({ $not: { $elemMatch: runningQuestion() } }),
+});
+
+const contactCount = async (filter: Record<string, unknown>, key: Contact['key']): Promise<number> => {
+  const [counted] = await RequestModel.aggregate<{ count: number }>([
+    { $match: filter },
+    { $group: { _id: key } },
+    { $count: 'count' },
+  ]);
+  return counted?.count ?? 0;
+};
+
+export const waitingContactCount = (session: InboxOwner): Promise<number> =>
+  contactCount(
+    {
+      $and: [
+        inboxFilter(session),
+        { $or: [pendingFilter(), { 'questions.shares.state': ANSWER_SHARE_STATE.waiting }] },
+      ],
+    },
+    SENDER_CONTACT.key,
+  );
+
+export const unseenAnswerContactCount = (owner: ChatOwner): Promise<number> =>
+  contactCount(
+    {
+      ...sentFilter(owner),
+      answerUnseen: true,
+      ...(owner.teamId ? { answerSeenBy: trusted({ $ne: owner.requesterEmail.toLowerCase() }) } : {}),
+    },
+    SUBJECT_CONTACT.key,
+  );
+
 export const pendingRequestsPage = async (
   session: InboxOwner,
   limit: number,
@@ -260,10 +314,7 @@ export const pendingRequestsPage = async (
   const rows = await RequestModel.find({
     $and: [
       inboxFilter(session),
-      {
-        status: trusted({ $nin: TERMINAL_STATUSES }),
-        questions: trusted({ $not: { $elemMatch: runningQuestion() } }),
-      },
+      pendingFilter(),
       ...(after
         ? [
             {

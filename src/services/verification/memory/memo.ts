@@ -3,7 +3,7 @@ import { GEMINI_MODEL, ISO_DATE_LENGTH, MEMO_EVENT_LIMIT, MEMO_MAX_TOKENS, MEMO_
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
 import type { Analysis, EvidenceEvent, QuestionRecord } from '@/types';
-import { isWithheldEvent, sanitizeText } from '../policy/privacy';
+import { excludedLine, isWithheldEvent, sanitizeText } from '../policy/privacy';
 import { askerWording } from '../../requests/requests';
 
 const strength = (event: EvidenceEvent): number => event.confidence * event.corroboration_count;
@@ -39,7 +39,7 @@ const notesFor = async (question: QuestionRecord, analysis: Analysis): Promise<s
     feature: 'memo',
     max_tokens: MEMO_MAX_TOKENS,
     system: MEMO_PROMPT,
-    content: `QUESTION: ${askerWording(question)}\n\nEVENTS:\n${JSON.stringify(eventDigest(events))}`,
+    content: `QUESTION: ${askerWording(question)}${question.exclusions ? `\n${excludedLine(question.exclusions)}` : ''}\n\nEVENTS:\n${JSON.stringify(eventDigest(events))}`,
     json: true,
   });
   const { notes } = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as { notes?: unknown };

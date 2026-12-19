@@ -1,6 +1,6 @@
 import type { ArtifactReason, CheckDepth, EvidenceSourceId, Predicate } from '@gtp/shared';
 import type { EvidenceEvent, JudgeContext, PersonCheck, PolicyResult, SenderProfile } from '@/types';
-import { excludedLine, isWithheldEvent, sanitizeText } from './privacy';
+import { excludedLine, isWithheldEvent, sanitizeText, withSubjectName } from './privacy';
 import { sourcesUsed } from './metrics';
 import {
   AUTOMATED_SENDER,
@@ -106,8 +106,8 @@ const sourceOf = (value: unknown, sources: EvidenceSourceId[]): EvidenceSourceId
   return sources.length === 1 ? sources[0] : null;
 };
 
-const plainLine = (value: unknown, depth?: CheckDepth): string =>
-  typeof value === 'string' ? sanitizeText(value.replace(/\s+/g, ' ').trim(), depth) : '';
+const plainLine = (value: unknown, depth?: CheckDepth, subjectName?: string): string =>
+  typeof value === 'string' ? sanitizeText(withSubjectName(value.replace(/\s+/g, ' ').trim(), subjectName), depth) : '';
 
 const idOf = (value: unknown, index: number): number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : index + 1;
@@ -123,6 +123,7 @@ const reasonsFrom = (
   value: unknown,
   events: EvidenceEvent[],
   depth?: CheckDepth,
+  subjectName?: string,
 ): { reasons: ArtifactReason[]; kept: (number | null)[] } => {
   const sources = sourcesUsed(events);
   const offered = Array.isArray(value) ? value : [];
@@ -131,8 +132,8 @@ const reasonsFrom = (
   const kept: (number | null)[] = [];
   offered.forEach(
     (reason: { id?: unknown; finding?: unknown; source?: unknown; label?: unknown } | null, index: number) => {
-      const label = plainLine(reason?.label, depth);
-      const finding = plainLine(reason?.finding, depth);
+      const label = plainLine(reason?.label, depth, subjectName);
+      const finding = plainLine(reason?.finding, depth, subjectName);
       const source = sourceOf(reason?.source, sources);
       const at = idOf(reason?.id, index) - 1;
       if (!finding || source === null || reasons.length >= limit) {
@@ -315,10 +316,10 @@ export const judgeQuestion = async (
       draft,
     );
 
-    const { reasons, kept } = reasonsFrom(checked.reasons, shareable, context.depth);
+    const { reasons, kept } = reasonsFrom(checked.reasons, shareable, context.depth, context.subjectName);
     const summary =
       typeof checked.summary === 'string'
-        ? sanitizeText(renumberRefs(checked.summary.trim(), kept), context.depth)
+        ? sanitizeText(withSubjectName(renumberRefs(checked.summary.trim(), kept), context.subjectName), context.depth)
         : '';
     if (!summary) throw new Error(REQUEST_ERRORS.judgeUnavailable);
 

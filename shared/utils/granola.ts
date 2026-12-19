@@ -1,4 +1,9 @@
-import { GRANOLA_MEETING_ID, GRANOLA_MEETING_SUMMARY_MAX } from '../constants';
+import {
+  GRANOLA_MEETING_ID,
+  GRANOLA_MEETING_SUMMARY_MAX,
+  GRANOLA_SPEAKER_LINE,
+  GRANOLA_TRANSCRIPT_TITLE,
+} from '../constants';
 import { splitText } from './text';
 import type {
   EvidenceItem,
@@ -143,6 +148,16 @@ const notesOf = (note: GranolaMeetingNote): string =>
     .map(({ name, text }) => (name === 'summary' ? text : `${name.replace(/_/g, ' ')}:\n${text}`))
     .join('\n');
 
+const withSpeakers = (pieces: string[]): string[] => {
+  let speaker = '';
+  return pieces.map((piece) => {
+    const lines = piece.split('\n');
+    const labelled = speaker && !GRANOLA_SPEAKER_LINE.test(lines[0]) ? `${speaker}\n${piece}` : piece;
+    speaker = lines.findLast((line) => GRANOLA_SPEAKER_LINE.test(line)) ?? speaker;
+    return labelled;
+  });
+};
+
 export const granolaMeeting = (note: GranolaMeetingNote): GranolaMeeting => ({
   id: note.id,
   title: note.title,
@@ -185,10 +200,10 @@ export const granolaNoteToEvidence = (
       title: `Meeting: ${note.title}`,
       body,
     })),
-    ...splitText(transcript).map((body, index) => ({
+    ...withSpeakers(splitText(transcript)).map((body, index) => ({
       ...base,
       id: `${note.id}-t${index}`,
-      title: `Meeting transcript: ${note.title}`,
+      title: `${GRANOLA_TRANSCRIPT_TITLE}: ${note.title}`,
       body,
     })),
   ];

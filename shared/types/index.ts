@@ -22,3 +22,4 @@ export * from './blog.types';
 export * from './waitlist.types';
 export * from './character.types';
 export * from './team.types';
+export * from './utm.types';

@@ -1,6 +1,13 @@
 import type { IncomingMessage, Server } from 'http';
 import type { Duplex } from 'stream';
-import { ALLOWED_WEB_ORIGINS, type AttestorRequest, type AttestorResponse, INVITATION_REQUIRED } from '@gtp/shared';
+import {
+  ACCOUNT_HEADER,
+  ACCOUNT_QUERY_PARAM,
+  ALLOWED_WEB_ORIGINS,
+  type AttestorRequest,
+  type AttestorResponse,
+  INVITATION_REQUIRED,
+} from '@gtp/shared';
 import cookieParser from 'cookie-parser';
 import type { Request, Response } from 'express';
 import { type RawData, type WebSocket, WebSocketServer } from 'ws';
@@ -34,6 +41,8 @@ const refuse = (socket: Duplex, status: string): void => {
 // The same people who may start a proof session may attest: signed in, and let in when invitations are required.
 const googleSubOf = async (req: IncomingMessage): Promise<string | null> => {
   readCookies(req as Request, {} as Response, () => undefined);
+  const account = new URL(req.url ?? '/', 'http://localhost').searchParams.get(ACCOUNT_QUERY_PARAM);
+  if (account) req.headers[ACCOUNT_HEADER] = account;
   const session = await sessionFromRequest(req as Request);
   if (!session || (INVITATION_REQUIRED && !session.accessGrantedAt)) return null;
   return session.googleSub;

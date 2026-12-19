@@ -7,6 +7,7 @@ import {
   CHECK_EXCLUSIONS_MAX_LENGTH,
   CHECK_STAGE,
   CHECK_STATE,
+  type CheckPayerStatus,
   type CheckRun,
   type EvidenceSourceId,
   type ExclusionsNoteInput,
@@ -36,7 +37,11 @@ import {
 } from '@/services/requests/check-state';
 import { isCommitted, isTerminal } from '@/services/requests/invite';
 import { askerWording, findQuestion, findRequest, isSubjectOf } from '@/services/requests/requests';
-import { isOutOfUsage } from '@/services/usage/gemini-usage';
+import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
+import { peekBalance } from '@/services/usage/balances';
+import { isOutOfUsage, outOfUsageReply } from '@/services/usage/gemini-usage';
+import { askerPayerOf } from '@/services/usage/payer';
+import { canStartCheck } from '@/services/usage/spend';
 import { describeAnalysisError, runCheck } from '@/services/verification/analysis/run-check';
 import { ingestProofs, newEvidenceStore } from '@/services/verification/evidence/proven-evidence';
 import { openSealed, sealEvidence } from '@/services/verification/evidence/sealed-evidence';
@@ -143,18 +148,30 @@ export const beginCheck = async (req: Request, res: Response) => {
   }
 };
 
+const subjectRequest = async (req: Request, res: Response) => {
+  const found = await findRequest(req.params.requestId);
+  if (!found) {
+    res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
+    return null;
+  }
+  const session = await requireSession(req, res);
+  if (!session) return null;
+  if (!isSubjectOf(session, found)) {
+    res.status(HttpStatus.Forbidden).json({ error: ERROR_MESSAGES.addressedToSomeoneElse });
+    return null;
+  }
+  if (found.subjectGoogleSub && found.subjectGoogleSub !== session.googleSub) {
+    res.status(HttpStatus.Forbidden).json({ error: INVITE_ERRORS.wrongAccount });
+    return null;
+  }
+  return { found, session };
+};
+
 export const noteExclusions = async (req: Request, res: Response) => {
   try {
-    const found = await findRequest(req.params.requestId);
-    if (!found) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
-    const session = await requireSession(req, res);
-    if (!session) return undefined;
-    if (!isSubjectOf(session, found)) {
-      return res.status(HttpStatus.Forbidden).json({ error: ERROR_MESSAGES.addressedToSomeoneElse });
-    }
-    if (found.subjectGoogleSub && found.subjectGoogleSub !== session.googleSub) {
-      return res.status(HttpStatus.Forbidden).json({ error: INVITE_ERRORS.wrongAccount });
-    }
+    const target = await subjectRequest(req, res);
+    if (!target) return undefined;
+    const { found, session } = target;
     const open = found.questions.some(
       (question) => question.decision !== QUESTION_DECISION.cancelled && !question.artifact,
     );
@@ -178,6 +195,41 @@ export const noteExclusions = async (req: Request, res: Response) => {
   } catch {
     Logger.error('writing the exclusions note failed');
     return res.status(HttpStatus.ServerError).json({ error: REQUEST_ERRORS.exclusionsNoteFailed });
+  }
+};
+
+const canAskerPay = async (found: NonNullable<RequestDoc>): Promise<boolean> => {
+  const asker = askerPayerOf(found);
+  return asker !== null && canStartCheck(await peekBalance(asker), new Date());
+};
+
+export const getCheckPayer = async (req: Request, res: Response) => {
+  try {
+    const target = await subjectRequest(req, res);
+    if (!target) return undefined;
+    const { found } = target;
+    return res.status(HttpStatus.Ok).json({ askerCanPay: await canAskerPay(found) } satisfies CheckPayerStatus);
+  } catch {
+    Logger.error('reading who can pay for a check failed');
+    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
+  }
+};
+
+export const askForUsage = async (req: Request, res: Response) => {
+  try {
+    const target = await subjectRequest(req, res);
+    if (!target) return undefined;
+    const { found } = target;
+    if (isTerminal(found)) return res.status(HttpStatus.Conflict).json({ error: ERROR_MESSAGES.alreadyAnswered });
+    if (!isCommitted(found)) {
+      return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.commitBeforeAnswer });
+    }
+    if (await canAskerPay(found)) return res.status(HttpStatus.Conflict).json({ error: USAGE_ERRORS.askerHasUsage });
+    await noteCheckBlockedForUsage(found.requestId);
+    return res.status(HttpStatus.Ok).json({ ok: true });
+  } catch {
+    Logger.error('asking the asker for usage failed');
+    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
   }
 };
 
@@ -233,11 +285,7 @@ export const startCheck = async (req: Request, res: Response) => {
     return res.status(HttpStatus.Ok).json(result);
   } catch (error) {
     Logger.error('analysis start failed');
-    if (isOutOfUsage(error)) {
-      return res
-        .status(HttpStatus.PaymentRequired)
-        .json({ error: USAGE_ERRORS.askerOutOfUsage, code: API_ERROR_CODES.askerOutOfUsage });
-    }
+    if (isOutOfUsage(error)) return res.status(HttpStatus.PaymentRequired).json(outOfUsageReply(error));
     return res.status(HttpStatus.BadGateway).json({ error: describeAnalysisError(error) });
   }
 };

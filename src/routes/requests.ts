@@ -11,6 +11,7 @@ import {
   getRequestForSubject,
   getRequestProgress,
   getRequestsActivity,
+  getRequestsAttention,
   getSentPosition,
   getWaitingChat,
   hideReceivedChat,
@@ -35,6 +36,7 @@ const router = Router();
 router.post('/requests', rejectWithoutAccess, rejectWithoutUsage, createRequest);
 router.post('/requests/many', rejectWithoutAccess, rejectWithoutUsage, createRequests);
 router.get('/requests/activity', rejectWithoutAccess, getRequestsActivity);
+router.get('/requests/attention', rejectWithoutAccess, getRequestsAttention);
 router.get('/requests/sent', rejectWithoutAccess, listSentRequests);
 router.get('/requests/sent/:requestId/position', rejectWithoutAccess, getSentPosition);
 router.get('/requests/received', rejectWithoutAccess, listReceivedRequests);

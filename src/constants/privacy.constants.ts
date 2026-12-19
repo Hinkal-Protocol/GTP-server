@@ -10,6 +10,9 @@ export const MIN_PHONE_DIGITS = 9;
 // alone in brackets, like "Jane Roe <jane@acme.com>", is dropped.
 export const EMAIL_ADDRESS = /[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g;
 export const WEB_LINK = /\bhttps?:\/\/[^\s)>\]]+|\bwww\.[^\s)>\]]+/gi;
+export const SUBJECT_PLACEHOLDER = /\bSUBJECT(?:_NAME)?\b/g;
+export const SUBJECT_FALLBACK = 'the person';
+export const SENTENCE_START = /(?:^|[.!?:]\s+|\n\s*)$/;
 export const BRACKETED_CONTACT =
   /\s*[(<[]\s*(?:[\w.+-]+@[\w-]+(?:\.[\w-]+)+|https?:\/\/[^\s)>\]]+|www\.[^\s)>\]]+)\s*[)>\]]/gi;
 

@@ -30,14 +30,16 @@ const keepLastWordsTogether = (text: string): string => {
   return lastSpace < 0 ? escaped : `${escaped.slice(0, lastSpace)}&nbsp;${escaped.slice(lastSpace + 1)}`;
 };
 
+const initialOf = (name: string): string => escapeHtml(name.trim().charAt(0).toUpperCase());
+
 const initialHtml = (name: string, size: number): string =>
   fitTable(
-    `<tr><td width="${size}" height="${size}" align="center" valign="middle" bgcolor="${T.initial}" style="width:${size}px;height:${size}px;border-radius:999px;background-color:${T.initial};font-family:${T.heading};font-size:${Math.round(size * INITIAL_SCALE)}px;line-height:${size}px;color:${T.ink};text-align:center;">${escapeHtml(name.trim().charAt(0).toUpperCase())}</td></tr>`,
+    `<tr><td width="${size}" height="${size}" align="center" valign="middle" bgcolor="${T.initial}" style="width:${size}px;height:${size}px;border-radius:999px;background-color:${T.initial};font-family:${T.heading};font-size:${Math.round(size * INITIAL_SCALE)}px;line-height:${size}px;color:${T.ink};text-align:center;">${initialOf(name)}</td></tr>`,
   );
 
 const avatarHtml = ({ name, picture }: EmailPerson, size: number): string =>
   picture
-    ? `<img src="${escapeHtml(picture)}" width="${size}" height="${size}" alt="" style="display:block;width:${size}px;height:${size}px;border:0;border-radius:999px;">`
+    ? `<img src="${escapeHtml(picture)}" width="${size}" height="${size}" alt="${initialOf(name)}" style="display:block;width:${size}px;height:${size}px;border:0;border-radius:999px;background-color:${T.initial};font-family:${T.heading};font-size:${Math.round(size * INITIAL_SCALE)}px;line-height:${size}px;color:${T.ink};text-align:center;">`
     : initialHtml(name, size);
 
 const personDetailHtml = (detail: string | undefined): string =>

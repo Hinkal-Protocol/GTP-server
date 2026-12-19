@@ -7,6 +7,7 @@ import type {
   ChatCopy,
   ChatTurn,
   CheckDepth,
+  CheckPayer,
   CheckStage,
   CheckState,
   EvidenceSourceId,
@@ -22,6 +23,7 @@ import type {
   WaitlistIntent,
 } from '@gtp/shared';
 import type { PersonCheckStatus, PublicProfile } from './evidence.types';
+import type { UtmEvent } from './utm.types';
 
 export interface AnswerShareRecord {
   email: string;
@@ -60,6 +62,7 @@ export interface QuestionRecord {
   artifact: VerificationArtifact | null;
   check: CheckRecord | null;
   depth?: CheckDepth;
+  paidBy?: CheckPayer;
   exclusions?: string;
   exclusionsNote?: string;
   isPublic: boolean;
@@ -70,6 +73,7 @@ export interface QuestionRecord {
   addedAt?: Date | null;
   document?: QuestionDocumentRecord | null;
   shareLines?: ShareLinesRecord | null;
+  shareLinesTries?: number;
   shareImage?: string | null;
   shareCode?: string | null;
 }
@@ -117,6 +121,7 @@ export interface RequestDocument {
   askerHiddenAt: Date | null;
   usageNoticeAt: Date | null;
   checkBlockedAt: Date | null;
+  checkUnblockedAt: Date | null;
   undeliveredAt: Date | null;
   deliveryDelayedAt: Date | null;
   inviteMessageIds: string[];
@@ -156,6 +161,17 @@ export interface WaitlistDocument {
   invitedAt: Date | null;
   intent: WaitlistIntent | null;
   intentNote: string;
+}
+
+export interface UtmEventDocument {
+  visitId: string;
+  utmSource: string;
+  event: UtmEvent;
+  emailHash: string | null;
+  questionCount: number;
+  paidUsd: number;
+  refId: string | null;
+  createdAt: Date;
 }
 
 export interface FeedbackDocument {

@@ -1,6 +1,6 @@
 import type { HydratedDocument } from 'mongoose';
 import { CHECK_DEPTH, CHECK_HEARTBEAT_MS, CHECK_STAGE, REQUEST_STATUS } from '@gtp/shared';
-import { ASKER_OUTCOME, EVIDENCE_ERRORS, PROOF_ERRORS, REQUEST_ERRORS, USAGE_ERRORS } from '@/constants';
+import { ASKER_OUTCOME, EVIDENCE_ERRORS, PROOF_ERRORS, REQUEST_ERRORS, USAGE_ERRORS, UTM_EVENT } from '@/constants';
 import { answerResultUrl } from '@/functions/http';
 import { Logger } from '@/functions/utils';
 import type { AnalyzeResponse, CheckStage, EvidenceSourceId, SealedEvidence } from '@gtp/shared';
@@ -13,11 +13,13 @@ import { touched } from '../../requests/activity';
 import { markCheckAlive, markCheckFailed, markCheckStage, releaseIfIdle } from '../../requests/check-state';
 import { sendAskerEmail, sendCheckDoneEmail } from '../../requests/notifications';
 import { noteCheckBlockedForUsage } from '../../requests/usage-notice';
-import { isOutOfUsage, releaseCheckHold, renewCheckHold } from '../../usage/gemini-usage';
+
+import { recordUtmActivity } from '../../utm/utm';
 import { saveMemo } from '../memory/memo';
 import { priorFor } from '../memory/prior';
 import { methodCardFor } from '../policy/method-cards';
 import { analyze, buildArtifact, evidenceSummary } from './verify';
+import { isAnswererOutOfUsage, isOutOfUsage, releaseCheckHold, renewCheckHold } from '@/services/usage/gemini-usage';
 
 const runAnalysis = async (
   found: HydratedDocument<RequestDocument>,
@@ -91,6 +93,8 @@ const runAnalysis = async (
     { new: true },
   );
   saveMemo(found.requestId, question, analysis);
+  if (updated)
+    recordUtmActivity({ email: updated.requesterEmail, event: UTM_EVENT.answer, refId: question.questionId });
   if (updated && isSettled(updated)) {
     await RequestModel.updateOne({ requestId: found.requestId }, { $set: { status: REQUEST_STATUS.completed } });
     updated.status = REQUEST_STATUS.completed;
@@ -129,7 +133,7 @@ export const runCheck = async (
   } catch (error) {
     const message = failureMessageOf(error);
     await markCheckFailed(found.requestId, question.questionId, message);
-    if (isOutOfUsage(error)) await noteCheckBlockedForUsage(found.requestId);
+    if (isOutOfUsage(error) && !isAnswererOutOfUsage(error)) await noteCheckBlockedForUsage(found.requestId);
     throw error;
   } finally {
     clearInterval(alive);
@@ -143,6 +147,7 @@ const SHOWN_ERRORS = new Set<string>([
   ...Object.values(EVIDENCE_ERRORS),
   ...Object.values(PROOF_ERRORS),
   USAGE_ERRORS.askerOutOfUsage,
+  USAGE_ERRORS.answererOutOfUsage,
 ]);
 const failureMessageOf = (error: unknown): string =>
   error instanceof Error && SHOWN_ERRORS.has(error.message) ? error.message : REQUEST_ERRORS.analysisFailed;

@@ -1,5 +1,5 @@
 import type { EvidenceSourceId } from './evidence.types';
-import type { CheckDepth } from './request.types';
+import type { CheckDepth, CheckPayer } from './request.types';
 
 // What GTP's attestor saw over one TLS 1.3 connection, for the signed-in user who asked. `hiddenBytes` is the size of
 // the part kept from it (the token).
@@ -59,10 +59,16 @@ export interface CheckChoice {
   exclusions: string;
   exclusionsNote: string;
   exclusionsNoteSignature: string;
+  paidBy: CheckPayer;
 }
 
 export interface ExclusionsNoteInput {
   exclusions: string;
+  paidBy: CheckPayer;
+}
+
+export interface CheckPayerStatus {
+  askerCanPay: boolean;
 }
 
 export interface ExclusionsNoteResponse {

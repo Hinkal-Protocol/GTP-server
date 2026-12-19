@@ -1,6 +1,7 @@
 import type { AnswerShareLink } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { deleteShareImage, saveShareImage, shareImageUrl } from '@/API';
+import { SHARE_LINES_MAX_TRIES } from '@/constants';
 import { answerResultUrl, shareUrl } from '@/functions/http';
 import { firstNameFromNames, Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
@@ -14,25 +15,41 @@ type SharedRequest = Pick<RequestDocument, 'requestId' | 'subjectEmail' | 'subje
 export const shareNameOf = async (request: SharedRequest): Promise<string | undefined> =>
   firstNameFromNames([await subjectNameOf(request)]);
 
+const savedOwnLineOf = async (requestId: string, questionId: string): Promise<string | null> => {
+  const saved = await findRequest(requestId);
+  return (saved && findQuestion(saved, questionId))?.shareLines?.own ?? null;
+};
+
+const claimShareLinesTry = async (requestId: string, questionId: string): Promise<boolean> => {
+  const { modifiedCount } = await RequestModel.updateOne(
+    {
+      requestId,
+      questions: trusted({
+        $elemMatch: { questionId, shareLines: null, shareLinesTries: { $not: { $gte: SHARE_LINES_MAX_TRIES } } },
+      }),
+    },
+    { $inc: { 'questions.$.shareLinesTries': 1 } },
+  );
+  return modifiedCount > 0;
+};
+
 const savedLineOf = async (
   request: SharedRequest,
   question: QuestionRecord,
 ): Promise<{ line: string | null; written: boolean }> => {
   if (question.shareLines) return { line: question.shareLines.own, written: false };
+  const { requestId } = request;
+  const { questionId } = question;
+  if (!(await claimShareLinesTry(requestId, questionId))) {
+    return { line: await savedOwnLineOf(requestId, questionId), written: false };
+  }
   const lines = await writeShareLines(question, await shareNameOf(request));
   if (!lines) return { line: null, written: false };
   const { modifiedCount } = await RequestModel.updateOne(
-    {
-      requestId: request.requestId,
-      questions: trusted({ $elemMatch: { questionId: question.questionId, shareLines: null } }),
-    },
+    { requestId, questions: trusted({ $elemMatch: { questionId, shareLines: null } }) },
     { $set: { 'questions.$.shareLines': lines } },
   );
-  const saved = await findRequest(request.requestId);
-  return {
-    line: (saved && findQuestion(saved, question.questionId))?.shareLines?.own ?? null,
-    written: modifiedCount > 0,
-  };
+  return { line: await savedOwnLineOf(requestId, questionId), written: modifiedCount > 0 };
 };
 
 const saveImage = async (requestId: string, questionId: string, redraw: boolean): Promise<string | null> => {

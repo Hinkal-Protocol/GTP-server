@@ -1,19 +1,33 @@
 import { randomBytes } from 'node:crypto';
 import { Request, Response } from 'express';
-import { GOOGLE_NONCE_MAX_AGE_MS, GoogleSignInInput, HttpStatus, INVITATION_REQUIRED } from '@gtp/shared';
 import {
-  ACCESS_ERRORS,
-  ERROR_MESSAGES,
-  GOOGLE_NONCE_BYTES,
-  GOOGLE_NONCE_COOKIE,
-  SESSION_COOKIE,
-  SESSION_MAX_AGE_MS,
-  UNKNOWN_ERROR,
-} from '@/constants';
+  GOOGLE_NONCE_MAX_AGE_MS,
+  GoogleSignInInput,
+  HttpStatus,
+  INVITATION_REQUIRED,
+  type SignedInAccount,
+  type SignOutInput,
+} from '@gtp/shared';
+import { ACCESS_ERRORS, ERROR_MESSAGES, GOOGLE_NONCE_BYTES, GOOGLE_NONCE_COOKIE, UNKNOWN_ERROR } from '@/constants';
 import { clearCookie, setCookie } from '@/functions/http';
 import { Logger, messageFrom } from '@/functions/utils';
 import { grantAccessOnSignIn, hasGuestAccess } from '@/services/access/access';
-import { accountForSignIn, endSessions, securityEventSubjects, sessionCookieValue } from '@/services/auth/google-auth';
+import {
+  accountForSignIn,
+  endSessions,
+  securityEventSubjects,
+  sessionAccountsOf,
+  sessionFor,
+} from '@/services/auth/google-auth';
+import {
+  activeEntryOf,
+  addSession,
+  hasRoomFor,
+  removeAllSessions,
+  removeSession,
+  sessionEntriesFrom,
+} from '@/services/auth/session-cookie';
+import { attentionOf } from '@/services/requests/attention';
 import { hasOpenTeamInvite } from '@/services/teams/invites';
 import { sessionFromRequest } from '@/middlewares/requireSession';
 import type { AccountDocument } from '@/types';
@@ -43,12 +57,15 @@ export const signInWithGoogle = async (req: Request, res: Response) => {
   try {
     const account = await accountForSignIn(credential, String(req.signedCookies?.[GOOGLE_NONCE_COOKIE] ?? ''));
     clearCookie(res, GOOGLE_NONCE_COOKIE);
+    if (!hasRoomFor(req, account.googleSub)) {
+      return res.status(HttpStatus.BadRequest).json({ error: ERROR_MESSAGES.tooManyAccounts });
+    }
     const granted = await grantAccessOnSignIn(req, res, account);
     if (INVITATION_REQUIRED && !granted && !(await hasOpenTeamInvite(account.email))) {
       return res.status(HttpStatus.Forbidden).json({ error: ACCESS_ERRORS.notInvited, email: account.email });
     }
     await account.save();
-    setCookie(res, SESSION_COOKIE, sessionCookieValue(account.googleSub), SESSION_MAX_AGE_MS, true);
+    addSession(req, res, account.googleSub);
     return res.status(HttpStatus.Ok).json({ user: userOf(account) });
   } catch (error) {
     Logger.error('sign-in failed:', error);
@@ -60,7 +77,8 @@ export const currentSession = async (req: Request, res: Response) => {
   try {
     const session = await sessionFromRequest(req);
     const guestAccess = !session && (await hasGuestAccess(req));
-    return res.status(HttpStatus.Ok).json({ user: session ? userOf(session) : null, guestAccess });
+    const expiredSessions = !session && sessionEntriesFrom(req).length > 0;
+    return res.status(HttpStatus.Ok).json({ user: session ? userOf(session) : null, guestAccess, expiredSessions });
   } catch (error) {
     Logger.error('session lookup failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
@@ -68,13 +86,57 @@ export const currentSession = async (req: Request, res: Response) => {
 };
 
 export const signOut = async (req: Request, res: Response) => {
-  clearCookie(res, SESSION_COOKIE);
+  const { accountId } = (req.body ?? {}) as Partial<SignOutInput>;
+  const entries = sessionEntriesFrom(req);
+  const entry =
+    typeof accountId === 'string' && accountId
+      ? entries.find(({ googleSub }) => googleSub === accountId)
+      : activeEntryOf(req, entries);
+  if (!entry) return res.status(HttpStatus.Ok).json({ ok: true });
+
+  removeSession(req, res, entry.googleSub);
   try {
-    const session = await sessionFromRequest(req);
+    const session = await sessionFor(entry);
     if (session) await endSessions(session.googleSub);
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch (error) {
     Logger.error('sign-out failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
+  }
+};
+
+export const signOutAll = async (req: Request, res: Response) => {
+  const entries = sessionEntriesFrom(req);
+  removeAllSessions(res);
+  try {
+    const sessions = await sessionAccountsOf(entries);
+    await Promise.all(sessions.filter(({ live }) => live).map(({ account }) => endSessions(account.googleSub)));
+    return res.status(HttpStatus.Ok).json({ ok: true });
+  } catch (error) {
+    Logger.error('sign-out of all accounts failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
+  }
+};
+
+export const listSignedInAccounts = async (req: Request, res: Response) => {
+  try {
+    const sessions = await sessionAccountsOf(sessionEntriesFrom(req));
+    const accounts = await Promise.all(
+      sessions.map(async ({ account, live }): Promise<SignedInAccount> => {
+        const attention = live ? await attentionOf(account) : { waiting: 0, newAnswers: 0 };
+        return {
+          id: account.googleSub,
+          email: account.email,
+          displayName: account.displayName,
+          avatarUrl: account.avatarUrl,
+          expired: !live,
+          ...attention,
+        };
+      }),
+    );
+    return res.status(HttpStatus.Ok).json({ accounts });
+  } catch (error) {
+    Logger.error('listing signed-in accounts failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
   }
 };

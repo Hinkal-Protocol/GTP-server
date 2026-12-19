@@ -22,6 +22,7 @@ import { BASE_URL } from '@/constants';
 import billingRoutes from '@/routes/billing';
 import teamRoutes from '@/routes/teams';
 import shareRoutes from '@/routes/share';
+import utmRoutes from '@/routes/utm';
 
 export const loadRoutes = (app: Express) => {
   app.use(BASE_URL, ping);
@@ -46,4 +47,5 @@ export const loadRoutes = (app: Express) => {
   app.use(BASE_URL, geminiUsageRoutes);
   app.use(BASE_URL, blogRoutes);
   app.use(BASE_URL, shareRoutes);
+  app.use(BASE_URL, utmRoutes);
 };

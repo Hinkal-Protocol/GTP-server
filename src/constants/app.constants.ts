@@ -5,6 +5,7 @@ export const BASE_URL = `/${process.env.BASE_URL ?? ''}`;
 export const ADMIN_PATH_PREFIX = `${BASE_URL.replace(/\/$/, '')}/admin/`;
 export const SECURITY_EVENTS_PATH = `${BASE_URL.replace(/\/$/, '')}/session/security-events`;
 export const SAFE_HTTP_METHODS: readonly string[] = ['GET', 'HEAD', 'OPTIONS'];
+export const CORS_PREFLIGHT_MAX_AGE_SECONDS = 7200; // 2 h
 
 export const JSON_BODY_LIMIT = '256kb';
 export const EVIDENCE_SELECTION_BODY_LIMIT = '10mb';

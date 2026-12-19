@@ -24,8 +24,13 @@ export const USAGE_ERRORS = {
   exhausted: 'You’ve used all your GTP usage. See plans to upgrade.',
   ipLimit: 'You’ve reached today’s limit for chatting without an account. Sign in to keep going.',
   askerOutOfUsage:
-    'This check can’t run right now because the person who asked has run out of usage. We’ve let them know, so please try again later.',
+    'This check can’t run right now because the person who asked has run out of usage. We’ve let them know, so please try again later, or pay for it yourself.',
+  answererOutOfUsage:
+    'You’ve run out of usage, so this check can’t run. See plans to keep going, or let the person who asked pay.',
+  answererTeamOutOfUsage:
+    'Your team can’t pay for this check right now. Pay for it yourself, or let the person who asked pay.',
   exhaustedCall: 'No usage left for this call.',
+  askerHasUsage: 'The person who asked has usage again, so you can run the check now.',
 } as const;
 
 export const OVERDRAFT_FEATURES = ['policy', 'select', 'extract', 'memo', 'memory_prior'];

@@ -3,10 +3,13 @@ import {
   CHECK_DEPTH_VALUES,
   CHECK_EXCLUSIONS_MAX_LENGTH,
   CHECK_EXCLUSIONS_NOTE_MAX_LENGTH,
+  CHECK_PAYER,
+  CHECK_PAYER_VALUES,
   CHECK_STAGE,
   CHECK_STATE,
   type CheckChoice,
   type CheckDepth,
+  type CheckPayer,
   type CheckStage,
   type CheckStatus,
   QUESTION_DECISION,
@@ -39,13 +42,14 @@ const setCheck = async (requestId: string, questionId: string, check: CheckRecor
 };
 
 export const checkChoiceFrom = (body: unknown): CheckChoice => {
-  const { depth, exclusions, exclusionsNote, exclusionsNoteSignature } = (body ?? {}) as Partial<CheckChoice>;
+  const { depth, exclusions, exclusionsNote, exclusionsNoteSignature, paidBy } = (body ?? {}) as Partial<CheckChoice>;
   return {
     depth: CHECK_DEPTH_VALUES.includes(depth as CheckDepth) ? (depth as CheckDepth) : CHECK_DEPTH.standard,
     exclusions: typeof exclusions === 'string' ? exclusions.trim().slice(0, CHECK_EXCLUSIONS_MAX_LENGTH) : '',
     exclusionsNote:
       typeof exclusionsNote === 'string' ? exclusionsNote.trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH) : '',
     exclusionsNoteSignature: typeof exclusionsNoteSignature === 'string' ? exclusionsNoteSignature : '',
+    paidBy: CHECK_PAYER_VALUES.includes(paidBy as CheckPayer) ? (paidBy as CheckPayer) : CHECK_PAYER.asker,
   };
 };
 
@@ -68,8 +72,10 @@ export const markCheckRunning = async (
       $set: {
         'questions.$.check': { state: CHECK_STATE.running, stage, aliveAt: new Date(), error: null, runId },
         checkBlockedAt: null,
+        checkUnblockedAt: null,
         ...(choice && {
           'questions.$.depth': choice.depth,
+          'questions.$.paidBy': choice.paidBy,
           'questions.$.exclusions': choice.exclusions,
           'questions.$.exclusionsNote': choice.exclusionsNote,
         }),
