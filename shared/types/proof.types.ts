@@ -1,3 +1,4 @@
+import type { AccountId } from './connector.types';
 import type { EvidenceSourceId } from './evidence.types';
 import type { CheckDepth, CheckPayer } from './request.types';
 
@@ -58,6 +59,7 @@ export interface CheckChoice {
   depth: CheckDepth;
   exclusions: string;
   exclusionsNote: string;
+  exclusionsOwnNote: string;
   exclusionsNoteSignature: string;
   paidBy: CheckPayer;
 }
@@ -65,14 +67,18 @@ export interface CheckChoice {
 export interface ExclusionsNoteInput {
   exclusions: string;
   paidBy: CheckPayer;
+  connected: AccountId[];
 }
 
 export interface CheckPayerStatus {
   askerCanPay: boolean;
+  answererCanPay: boolean;
+  teamCanPay: boolean;
 }
 
 export interface ExclusionsNoteResponse {
   note: string;
+  ownNote: string;
   signature: string;
 }
 

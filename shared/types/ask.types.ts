@@ -45,7 +45,7 @@ export type AskContent =
       removed?: string[];
     }
   | { type: 'notSent'; reason: string }
-  | { type: 'usage'; anonymous: boolean };
+  | { type: 'usage'; anonymous: boolean; unread?: AskUnread };
 
 export interface AskCancelTarget {
   requestId: string;

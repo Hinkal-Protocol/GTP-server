@@ -51,6 +51,11 @@ export const requestQuestionView = (
       }))
     : undefined,
   check: asSubject ? checkStatusOf(question) : null,
+  ...(asSubject &&
+    question.exclusionsOwnNote &&
+    question.exclusionsNote === question.artifact?.disclosure.excluded && {
+      excludedOwn: question.exclusionsOwnNote,
+    }),
   ...(owner &&
     !asSubject &&
     question.artifact &&

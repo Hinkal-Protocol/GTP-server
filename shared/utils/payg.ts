@@ -4,7 +4,7 @@ import type { UsagePaygPart } from '../types';
 const usedOf = (payg: UsagePaygPart | null): number => payg?.usedUsd ?? 0;
 
 // In debt, the limit must also leave room for one check, which needs strictly more than the reserve left
-const paygLeastLimit = (payg: UsagePaygPart | null): number => {
+export const paygLeastLimit = (payg: UsagePaygPart | null): number => {
   const used = usedOf(payg);
   if (!payg?.owedUsd) return Math.max(PAYG_MIN_LIMIT_USD, Math.ceil(used));
   return Math.max(PAYG_MIN_LIMIT_USD, Math.floor(used + payg.owedUsd + payg.checkReserveUsd) + 1);

@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { CHECK_EXCLUSIONS_NOTE_MAX_LENGTH } from '@gtp/shared';
+import { ACCOUNT_NAMES, AccountId, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH } from '@gtp/shared';
 import { Gemini } from '@/API';
 import {
   EVIDENCE_SECRET,
@@ -14,14 +14,17 @@ const NOTE_PURPOSE = 'gtp-exclusions-note';
 
 interface ExclusionsNoteReply {
   clear?: unknown;
+  coversAccounts?: unknown;
   everything?: unknown;
   note?: unknown;
+  own?: unknown;
 }
 
 interface ExclusionsNote {
   clear: boolean;
   everything: boolean;
   note: string;
+  ownNote: string;
 }
 
 interface NoteBinding {
@@ -29,31 +32,41 @@ interface NoteBinding {
   requestId: string;
 }
 
+const ALL_ACCOUNTS = Object.values(AccountId);
+
+const phraseOf = (value: unknown): string =>
+  typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH).trim() : '';
+
+const coveredAccountsOf = (value: unknown): AccountId[] =>
+  Array.isArray(value) ? ALL_ACCOUNTS.filter((account) => value.includes(account)) : [];
+
 export const exclusionsNoteFor = async (
   exclusions: string,
   questions: string[],
   language = '',
+  connected: AccountId[] = [],
 ): Promise<ExclusionsNote> => {
   const reply = await new Gemini().chat({
     model: GEMINI_MODEL,
     feature: 'exclusions_note',
     max_tokens: EXCLUSIONS_NOTE_MAX_TOKENS,
     system: EXCLUSIONS_NOTE_PROMPT,
-    content: `EXCLUDED: ${JSON.stringify(exclusions)}\n\nQUESTIONS:\n${questions.map((question, index) => `${index + 1}. ${question}`).join('\n')}\n\nTODAY: ${new Date().toISOString().slice(0, ISO_DATE_LENGTH)}${language ? `\n\nLANGUAGE: ${languageName(language)}` : ''}`,
+    content: `EXCLUDED: ${JSON.stringify(exclusions)}\n\nQUESTIONS:\n${questions.map((question, index) => `${index + 1}. ${question}`).join('\n')}\n\nTODAY: ${new Date().toISOString().slice(0, ISO_DATE_LENGTH)}${connected.length ? `\n\nCONNECTED: ${connected.map((account) => ACCOUNT_NAMES[account]).join(', ')}` : ''}${language ? `\n\nLANGUAGE: ${languageName(language)}` : ''}`,
     json: true,
   });
-  const { clear, everything, note } = JSON.parse(
-    reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1),
-  ) as ExclusionsNoteReply;
-  if (clear === false) return { clear: false, everything: everything === true, note: '' };
-  return {
-    clear: true,
-    everything: false,
-    note:
-      typeof note === 'string'
-        ? note.replace(/\s+/g, ' ').trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH).trim()
-        : '',
-  };
+  const {
+    clear,
+    coversAccounts,
+    everything,
+    note,
+    own: ownNote,
+  } = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as ExclusionsNoteReply;
+  const checked = connected.length ? connected : ALL_ACCOUNTS;
+  const covered = coveredAccountsOf(coversAccounts);
+  if (checked.every((account) => covered.includes(account)))
+    return { clear: false, everything: true, note: '', ownNote: '' };
+  if (clear === false) return { clear: false, everything: everything === true, note: '', ownNote: '' };
+  return { clear: true, everything: false, note: phraseOf(note), ownNote: phraseOf(ownNote) };
 };
 
 export const signExclusionsNote = ({ googleSub, requestId }: NoteBinding, exclusions: string, note: string): string =>

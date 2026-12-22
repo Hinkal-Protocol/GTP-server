@@ -1,4 +1,11 @@
-import { IS_PRODUCTION, type PaidPlan, PAYG_MAX_LIMIT_USD, PAYG_MIN_LIMIT_USD } from '@gtp/shared';
+import {
+  IS_PRODUCTION,
+  type PaidPlan,
+  PAYG_END_DELAY_MINUTES,
+  PAYG_MAX_LIMIT_USD,
+  PAYG_MIN_LIMIT_USD,
+} from '@gtp/shared';
+import type { UsageWallet } from '@/types';
 import { BASE_URL } from './app.constants';
 
 export const STRIPE_LOOKUP_KEYS: Record<PaidPlan, string> = {
@@ -12,10 +19,14 @@ export const PLAN_USAGE_SHARE = { personal: 0.4, pro: 0.5, team: 0.6 } as const;
 export const PAYG_LOOKUP_KEY = 'gtp_payg_usage';
 export const PAYG_METER_EVENT = 'gtp_payg_usage';
 export const PAYG_MARKUP = 2.5;
+// Usage past every wallet is owed at this rate whatever the plan, and each wallet pays it at its own rate
+export const OVER_USD_RATE = 2.5;
+export const INCLUDED_USAGE_WALLETS: UsageWallet[] = ['carried', 'monthly', 'gifted', 'free'];
+export const USAGE_WALLETS: UsageWallet[] = [...INCLUDED_USAGE_WALLETS, 'payg'];
 export const PAYG_METER_DECIMALS = 6;
 export const PAYG_CANCELING = 'canceling';
 // Stripe counts meter events a minute or two late, and a final invoice made sooner misses them
-export const PAYG_END_DELAY_SECONDS = 15 * 60;
+export const PAYG_END_DELAY_SECONDS = PAYG_END_DELAY_MINUTES * 60;
 export const STRIPE_METER_EVENT_SENT = /already exists with identifier/;
 export const CENTS_PER_USD = 100;
 
@@ -30,7 +41,13 @@ export const STRIPE_SUBSCRIPTION_STATUS = {
   pastDue: 'past_due',
   unpaid: 'unpaid',
   canceled: 'canceled',
+  incompleteExpired: 'incomplete_expired',
 } as const;
+
+export const ENDED_SUBSCRIPTION_STATUSES: string[] = [
+  STRIPE_SUBSCRIPTION_STATUS.canceled,
+  STRIPE_SUBSCRIPTION_STATUS.incompleteExpired,
+];
 
 export const OVERDUE_SUBSCRIPTION_STATUSES: (string | null)[] = [
   STRIPE_SUBSCRIPTION_STATUS.pastDue,
@@ -60,4 +77,5 @@ export const BILLING_ERRORS = {
   paygCardNeeded: 'Add a card to turn on pay as you go.',
   teamPaygCardNeeded: 'Add a card to the team’s plan first, from Manage in Settings, Billing.',
   paygUnpaid: 'Your last pay-as-you-go bill isn’t paid yet. Pay it to keep using pay as you go.',
+  noCard: 'There’s no card to remove.',
 } as const;

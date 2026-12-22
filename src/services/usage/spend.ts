@@ -1,22 +1,36 @@
-import type { UsageCarriedPart, UsageDatedPart, UsagePart, UsagePaygPart, UsageSummary } from '@gtp/shared';
+import type { PaidPlan, UsageCarriedPart, UsageDatedPart, UsagePart, UsagePaygPart, UsageSummary } from '@gtp/shared';
 import {
   ANON_IP_USD_PER_DAY,
   CENTS_PER_USD,
   CHECK_RESERVE_USD,
   CHECK_STALE_MS,
   GEMINI_USD_PER_MILLION,
+  INCLUDED_USAGE_WALLETS,
   IP_PAYER_PREFIX,
   IP_USAGE_BUCKET_MS,
   IP_USAGE_WINDOW_MS,
+  OVER_USD_RATE,
   OVERDUE_SUBSCRIPTION_STATUSES,
   PAYG_CANCELING,
   PAYG_MARKUP,
+  PLAN_USAGE_SHARE,
   STRIPE_SUBSCRIPTION_STATUS,
   TEAM_PAYER_PREFIX,
   TOKENS_PER_MILLION,
+  USAGE_WALLETS,
 } from '@/constants';
 import { networkOf } from '@/functions/http';
-import type { GeminiTokenCounts, UsageBalanceDocument, UsageBucket, UsageHold, UsageSpend } from '@/types';
+import type {
+  CheckNeed,
+  GeminiTokenCounts,
+  SettledUsage,
+  UsageBalanceDocument,
+  UsageBucket,
+  UsageHold,
+  UsageRooms,
+  UsageSpend,
+  UsageWallet,
+} from '@/types';
 
 export const ipPayer = (address: string): string => `${IP_PAYER_PREFIX}${networkOf(address)}`;
 
@@ -70,6 +84,51 @@ const paygUsable = (balance: UsageBalanceDocument): boolean =>
 const paygRoom = (balance: UsageBalanceDocument): number =>
   paygUsable(balance) ? Math.max(0, (balance.paygLimitUsd ?? 0) - balance.paygUsedUsd) / PAYG_MARKUP : 0;
 
+const freeRoom = (balance: UsageBalanceDocument): number => Math.max(0, balance.freeUsd - balance.freeUsedUsd);
+
+const roomsOf = (balance: UsageBalanceDocument, now: Date): UsageRooms => ({
+  carried: carriedRoom(balance, now),
+  monthly: monthlyRoom(balance, now),
+  gifted: giftedRoom(balance),
+  free: freeRoom(balance),
+  payg: paygRoom(balance),
+});
+
+const isPaidPlan = (plan: string | null): plan is PaidPlan => plan !== null && plan in PLAN_USAGE_SHARE;
+
+const planRate = (plan: string | null): number => (isPaidPlan(plan) ? 1 / PLAN_USAGE_SHARE[plan] : OVER_USD_RATE);
+
+const ratesOf = (balance: UsageBalanceDocument): UsageRooms => ({
+  carried: planRate(balance.carriedPlan),
+  monthly: planRate(balance.plan),
+  gifted: OVER_USD_RATE,
+  free: OVER_USD_RATE,
+  payg: PAYG_MARKUP,
+});
+
+const settle = (balance: UsageBalanceDocument, now: Date, wallets: UsageWallet[]): SettledUsage => {
+  const rates = ratesOf(balance);
+  return wallets.reduce<SettledUsage>(
+    ({ rooms, owedUsd }, wallet) => {
+      const paid = Math.min(owedUsd, rooms[wallet] * rates[wallet]);
+      return { rooms: { ...rooms, [wallet]: rooms[wallet] - paid / rates[wallet] }, owedUsd: owedUsd - paid };
+    },
+    { rooms: roomsOf(balance, now), owedUsd: Math.max(0, balance.overUsd) * OVER_USD_RATE },
+  );
+};
+
+const roomSum = (rooms: UsageRooms, wallets: UsageWallet[]): number =>
+  wallets.reduce((sum, wallet) => sum + rooms[wallet], 0);
+
+const takeFrom = (rooms: UsageRooms, usd: number): SettledUsage =>
+  USAGE_WALLETS.reduce<SettledUsage>(
+    ({ rooms: left, owedUsd }, wallet) => {
+      const taken = Math.min(owedUsd, left[wallet]);
+      return { rooms: { ...left, [wallet]: left[wallet] - taken }, owedUsd: owedUsd - taken };
+    },
+    { rooms, owedUsd: usd },
+  );
+
 export const spendFrom = (balance: UsageBalanceDocument, usd: number, now: Date): UsageSpend => {
   const unchanged: UsageSpend = {
     carriedUsedUsd: balance.carriedUsedUsd,
@@ -82,37 +141,42 @@ export const spendFrom = (balance: UsageBalanceDocument, usd: number, now: Date)
   };
   if (isIpPayer(balance.payer)) return { ...unchanged, buckets: addToBuckets(balance.buckets, usd, now) };
 
-  const owed = usd + balance.overUsd;
-  const toCarried = Math.min(owed, carriedRoom(balance, now));
-  const toMonthly = Math.min(owed - toCarried, monthlyRoom(balance, now));
-  const left = owed - toCarried - toMonthly;
-  const toGifted = Math.min(left, giftedRoom(balance));
-  const toFree = Math.min(left - toGifted, Math.max(0, balance.freeUsd - balance.freeUsedUsd));
-  const unpaid = left - toGifted - toFree;
-  const toPayg = Math.min(unpaid, paygRoom(balance));
+  const start = roomsOf(balance, now);
+  const settled = settle(balance, now, USAGE_WALLETS);
+  const { rooms, owedUsd: unpaid } = takeFrom(settled.rooms, usd);
+  const used = (wallet: UsageWallet): number => start[wallet] - rooms[wallet];
 
   return {
     ...unchanged,
-    carriedUsedUsd: balance.carriedUsedUsd + toCarried,
-    monthlyUsedUsd: balance.monthlyUsedUsd + toMonthly,
-    giftedUsedUsd: balance.giftedUsedUsd + toGifted,
-    freeUsedUsd: balance.freeUsedUsd + toFree,
-    paygUsedUsd: balance.paygUsedUsd + toPayg * PAYG_MARKUP,
-    overUsd: unpaid - toPayg,
+    carriedUsedUsd: balance.carriedUsedUsd + used('carried'),
+    monthlyUsedUsd: balance.monthlyUsedUsd + used('monthly'),
+    giftedUsedUsd: balance.giftedUsedUsd + used('gifted'),
+    freeUsedUsd: balance.freeUsedUsd + used('free'),
+    paygUsedUsd: balance.paygUsedUsd + used('payg') * PAYG_MARKUP,
+    overUsd: settled.owedUsd / OVER_USD_RATE + unpaid,
   };
 };
+
+const settledRooms = (balance: UsageBalanceDocument, now: Date): UsageRooms =>
+  settle(balance, now, INCLUDED_USAGE_WALLETS).rooms;
 
 export const includedLeftUsd = (balance: UsageBalanceDocument, now: Date): number => {
   if (isIpPayer(balance.payer)) {
     const spent = windowBuckets(balance.buckets, now).reduce((sum, bucket) => sum + bucket.usd, 0);
     return ANON_IP_USD_PER_DAY - spent;
   }
-  const free = Math.max(0, balance.freeUsd - balance.freeUsedUsd);
-  return carriedRoom(balance, now) + monthlyRoom(balance, now) + giftedRoom(balance) + free - balance.overUsd;
+  const { rooms, owedUsd } = settle(balance, now, INCLUDED_USAGE_WALLETS);
+  return roomSum(rooms, INCLUDED_USAGE_WALLETS) - owedUsd / OVER_USD_RATE;
 };
 
-export const remainingUsd = (balance: UsageBalanceDocument, now: Date): number =>
-  includedLeftUsd(balance, now) + paygRoom(balance);
+export const owedUsdOf = (balance: UsageBalanceDocument, now: Date): number =>
+  isIpPayer(balance.payer) ? 0 : settle(balance, now, INCLUDED_USAGE_WALLETS).owedUsd;
+
+export const remainingUsd = (balance: UsageBalanceDocument, now: Date): number => {
+  if (isIpPayer(balance.payer)) return includedLeftUsd(balance, now);
+  const { rooms, owedUsd } = settle(balance, now, USAGE_WALLETS);
+  return roomSum(rooms, USAGE_WALLETS) - owedUsd / OVER_USD_RATE;
+};
 
 // A crashed check stops renewing its hold, so the hold lapses with it
 export const liveHolds = (balance: UsageBalanceDocument, now: Date): UsageHold[] =>
@@ -123,9 +187,21 @@ export const heldUsd = (holds: UsageHold[]): number => holds.reduce((sum, hold) 
 export const holdsAfterSpend = (holds: UsageHold[], questionId: string, usd: number): UsageHold[] =>
   holds.map((hold) => (hold.questionId === questionId ? { ...hold, usd: Math.max(0, hold.usd - usd) } : hold));
 
-export const canStartCheck = (balance: UsageBalanceDocument, now: Date): boolean =>
-  (!isTeamPayer(balance.payer) || planUsable(balance, now)) &&
-  remainingUsd(balance, now) - heldUsd(liveHolds(balance, now)) > CHECK_RESERVE_USD;
+// The questions of one request start together, so all their needs must fit; their own holds don't count
+export const canStartCheck = (
+  balance: UsageBalanceDocument,
+  now: Date,
+  needs: CheckNeed[] = [],
+  countHolds = true,
+): boolean => {
+  const others = countHolds
+    ? liveHolds(balance, now).filter((hold) => !needs.some((need) => need.questionId === hold.questionId))
+    : [];
+  const needed = needs.length ? needs.reduce((sum, need) => sum + need.usd, 0) : CHECK_RESERVE_USD;
+  return (
+    (!isTeamPayer(balance.payer) || planUsable(balance, now)) && remainingUsd(balance, now) - heldUsd(others) > needed
+  );
+};
 
 const totalUsd = (balance: UsageBalanceDocument, now: Date): number => {
   if (isIpPayer(balance.payer)) return ANON_IP_USD_PER_DAY;
@@ -145,50 +221,55 @@ const resetOf = (balance: UsageBalanceDocument, now: Date): Date | null => {
 const percentOf = (left: number, total: number): number =>
   total > 0 ? Math.min(100, Math.max(0, (left / total) * 100)) : 0;
 
-const monthlyPart = (balance: UsageBalanceDocument, now: Date): UsageDatedPart | null => {
+const monthlyPart = (balance: UsageBalanceDocument, now: Date, rooms: UsageRooms): UsageDatedPart | null => {
   if (!balance.plan || !balance.periodEnd || !monthRunning(balance, now)) return null;
   return {
-    leftPercent: percentOf(monthlyRoom(balance, now), balance.monthlyUsd),
+    leftPercent: percentOf(rooms.monthly, balance.monthlyUsd),
     endsAt: balance.periodEnd.toISOString(),
   };
 };
 
-const carriedPart = (balance: UsageBalanceDocument, now: Date): UsageCarriedPart | null => {
-  if (!balance.carriedPlan || !balance.periodEnd || carriedRoom(balance, now) <= 0) return null;
+const carriedPart = (balance: UsageBalanceDocument, rooms: UsageRooms): UsageCarriedPart | null => {
+  if (!balance.carriedPlan || !balance.periodEnd || rooms.carried <= 0) return null;
   return {
-    leftPercent: percentOf(carriedRoom(balance, now), balance.carriedUsd),
+    leftPercent: percentOf(rooms.carried, balance.carriedUsd),
     endsAt: balance.periodEnd.toISOString(),
     plan: balance.carriedPlan,
   };
 };
 
-const giftedPart = (balance: UsageBalanceDocument): UsagePart | null =>
-  giftedRoom(balance) > 0 ? { leftPercent: percentOf(giftedRoom(balance), balance.giftedUsd) } : null;
+const giftedPart = (balance: UsageBalanceDocument, rooms: UsageRooms): UsagePart | null =>
+  rooms.gifted > 0 ? { leftPercent: percentOf(rooms.gifted, balance.giftedUsd) } : null;
 
-const freePart = (balance: UsageBalanceDocument, hasOtherParts: boolean): UsagePart | null => {
-  const left = Math.max(0, balance.freeUsd - balance.freeUsedUsd);
-  if (!balance.freeUsd || (!left && hasOtherParts)) return null;
-  return { leftPercent: percentOf(left, balance.freeUsd) };
+const freePart = (balance: UsageBalanceDocument, rooms: UsageRooms, hasOtherParts: boolean): UsagePart | null => {
+  if (!balance.freeUsd || (!rooms.free && hasOtherParts)) return null;
+  return { leftPercent: percentOf(rooms.free, balance.freeUsd) };
 };
 
+// Debt the limit can still pay counts as used, so only what nothing can pay shows as owed
 const paygPart = (balance: UsageBalanceDocument, now: Date): UsagePaygPart | null => {
   if (isIpPayer(balance.payer)) return null;
+  const { rooms, owedUsd } = settle(balance, now, USAGE_WALLETS);
+  const paygDebtUsd = (paygRoom(balance) - rooms.payg) * PAYG_MARKUP;
   return {
     on: balance.paygSubscriptionId !== null && balance.paygStatus !== PAYG_CANCELING,
     overdue: balance.paygSubscriptionId !== null && OVERDUE_SUBSCRIPTION_STATUSES.includes(balance.paygStatus),
     usable: paygUsable(balance) && remainingUsd(balance, now) > 0,
     limitUsd: balance.paygLimitUsd,
-    usedUsd: balance.paygSubscriptionId ? Math.round(balance.paygUsedUsd * CENTS_PER_USD) / CENTS_PER_USD : 0,
-    owedUsd: Math.ceil(Math.max(0, -includedLeftUsd(balance, now)) * PAYG_MARKUP * CENTS_PER_USD) / CENTS_PER_USD,
+    usedUsd: balance.paygSubscriptionId
+      ? Math.round((balance.paygUsedUsd + paygDebtUsd) * CENTS_PER_USD) / CENTS_PER_USD
+      : 0,
+    owedUsd: Math.ceil(owedUsd * CENTS_PER_USD) / CENTS_PER_USD,
     checkReserveUsd: CHECK_RESERVE_USD * PAYG_MARKUP,
     resetsAt: balance.paygPeriodEnd?.toISOString() ?? null,
   };
 };
 
 export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date): UsageSummary => {
-  const monthly = monthlyPart(balance, now);
-  const carried = carriedPart(balance, now);
-  const gifted = giftedPart(balance);
+  const rooms = settledRooms(balance, now);
+  const monthly = monthlyPart(balance, now, rooms);
+  const carried = carriedPart(balance, rooms);
+  const gifted = giftedPart(balance, rooms);
   return {
     plan: balance.plan,
     leftPercent: percentOf(includedLeftUsd(balance, now), totalUsd(balance, now)),
@@ -196,12 +277,12 @@ export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date): UsageS
     monthly,
     carried,
     gifted,
-    free: freePart(balance, Boolean(monthly) || Boolean(carried) || Boolean(gifted)),
+    free: freePart(balance, rooms, Boolean(monthly) || Boolean(carried) || Boolean(gifted)),
     payg: paygPart(balance, now),
     tokensUsed: balance.tokensUsed,
     anonymous: isIpPayer(balance.payer),
     subscribed: Boolean(balance.subscriptionId),
     cancelsAt: balance.cancelsAt?.toISOString() ?? null,
-    canPayForCheck: canStartCheck(balance, now),
+    canPayForCheck: canStartCheck(balance, now, [], false),
   };
 };

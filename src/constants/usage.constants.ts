@@ -1,3 +1,4 @@
+import { REQUEST_QUESTIONS_MAX } from '@gtp/shared';
 import { MILLISECONDS_PER_DAY, MILLISECONDS_PER_HOUR } from './time.constants';
 
 export const IP_PAYER_PREFIX = 'ip:';
@@ -7,6 +8,9 @@ export const IPV6_SPECIAL_GROUPS = 5;
 export const IP_USAGE_WINDOW_MS = MILLISECONDS_PER_DAY;
 export const IP_USAGE_BUCKET_MS = MILLISECONDS_PER_HOUR;
 export const USAGE_WRITE_RETRIES = 5;
+// Every question of a request takes its hold at once, so each may lose to all the others before it wins
+export const HOLD_WRITE_RETRIES = REQUEST_QUESTIONS_MAX + USAGE_WRITE_RETRIES;
+export const HOLD_RETRY_JITTER_MS = 50;
 
 export const FREE_GRANT_USD = 6;
 export const ANON_IP_USD_PER_DAY = 0.5;
@@ -24,9 +28,9 @@ export const USAGE_ERRORS = {
   exhausted: 'You’ve used all your GTP usage. See plans to upgrade.',
   ipLimit: 'You’ve reached today’s limit for chatting without an account. Sign in to keep going.',
   askerOutOfUsage:
-    'This check can’t run right now because the person who asked has run out of usage. We’ve let them know, so please try again later, or pay for it yourself.',
+    'This check can’t run right now because the person who asked doesn’t have enough usage left for it. We’ve let them know, so please try again later, or pay for it yourself.',
   answererOutOfUsage:
-    'You’ve run out of usage, so this check can’t run. See plans to keep going, or let the person who asked pay.',
+    'You don’t have enough usage left for this check. See plans to keep going, or let the person who asked pay.',
   answererTeamOutOfUsage:
     'Your team can’t pay for this check right now. Pay for it yourself, or let the person who asked pay.',
   exhaustedCall: 'No usage left for this call.',

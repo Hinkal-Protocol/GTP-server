@@ -67,6 +67,7 @@ export interface RequestQuestion {
   isPublic: boolean;
   shares?: AnswerShare[];
   check?: CheckStatus | null;
+  excludedOwn?: string;
   paidBy?: CheckPayer;
   addedAt: string | null;
 }

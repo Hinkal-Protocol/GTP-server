@@ -113,6 +113,8 @@ export const CHAT_COPY = {
   removedMany: 'Removed {count} questions.',
   notInDraft: 'That isn’t among the questions you’re about to send.',
   alreadyAsked: 'That one’s already in your questions.',
+  leftOutOne: 'You already asked {name} “{question}”, so I left it out.',
+  leftOutMany: 'You already asked {name} {count} of these questions, so I left them out.',
   edited: 'Updated the question.',
   editedMany: 'Updated {count} questions.',
   nothingToEdit: 'There’s no question waiting to be sent that I can change. Type the new question instead.',
@@ -147,12 +149,15 @@ export const CHAT_COPY = {
   usageExhausted: 'You’ve used all your GTP usage, so I can’t answer this yet. Upgrade your plan to keep going.',
   usageIpLimit: 'You’ve reached today’s limit for chatting without an account. Sign in to keep going.',
   seePlans: 'See plans',
-  usagePlanUsed: 'Your plan’s checks are used up, so I can’t answer this yet.',
-  usageFreeUsed: 'Your free checks are used, so I can’t answer this yet.',
+  usagePlanUsed:
+    'Your plan’s checks are used up, so I can’t answer this yet. With pay as you go you keep your plan and pay only for the extra you use, up to a monthly limit you set.',
+  usageFreeUsed:
+    'Your free checks are used, so I can’t answer this yet. With pay as you go you pay only for what you use, up to a monthly limit you set.',
   usageTeamExhausted:
     'Your team’s usage has run out, so I can’t answer this yet. Ask {owner} to turn on pay as you go or raise its limit.',
-  usageLimitReached: 'You’ve reached your {limit} monthly limit, so I can’t answer this yet.',
-  usagePaygReady: 'Pay as you go is on, up to {limit} a month. Send your message again to keep going.',
+  usageLimitReached:
+    'You’ve reached your {limit} monthly limit, so I can’t answer this yet. Raise the limit to keep going.',
+  usagePaygReady: 'Pay as you go is on, up to {limit} a month.',
   usagePaygOverdue: 'Your last pay-as-you-go payment failed, so I can’t answer this yet.',
   turnOnPayg: 'Turn on pay as you go',
   payBill: 'Pay the bill',
@@ -180,12 +185,12 @@ export const CHAT_COPY = {
   stepReceiveOne: 'You receive the verified answer',
   stepReceiveMany: 'You receive the verified answers',
   checkBlocked:
-    '{name} agreed, but the check can’t run because your usage has run out. Get more usage, then ask {name} to run it again.',
+    '{name} agreed, but the check can’t run because you don’t have enough usage left for it. Get more usage with pay as you go or a bigger plan, then ask {name} to run it again.',
   askerCannotPay:
-    'You don’t have enough usage left for a check, so {name} will be asked to pay for it. Get more usage to cover it yourself.',
+    'You don’t have enough usage left for a check, so {name} will be asked to pay for it. Get more usage with pay as you go or a bigger plan to cover it yourself.',
   askerCannotPayTeam: 'Your team doesn’t have enough usage left for a check, so {name} will be asked to pay for it.',
   checkBlockedTeam:
-    '{name} agreed, but the check can’t run because your team’s usage has run out. Ask {owner} to turn on pay as you go or raise its limit, then ask {name} to run it again.',
+    '{name} agreed, but the check can’t run because your team doesn’t have enough usage left for it. Ask {owner} to turn on pay as you go or raise its limit, then ask {name} to run it again.',
   undelivered:
     'The email to {name} couldn’t be delivered. Make sure the address is correct, then cancel this request and ask again.',
   deliveryDelayed:
@@ -251,8 +256,9 @@ export const CHAT_COPY = {
     'Granola’s free plan only shares the last {days} days of meetings, so older meetings aren’t part of this answer.',
   cardDepthStandard: 'Standard check',
   cardDepthInDepth: 'In depth check',
-  cardExcludedOwn: 'You asked GTP to leave out {list}, so this answer doesn’t cover that.',
+  cardExcludedOwn: 'You asked GTP to leave out what {name} sees as “{list}”, so this answer doesn’t cover that.',
   cardExcluded: '{name} asked GTP to leave out {list}, so this answer doesn’t cover that.',
+  cardExcludedYou: 'You asked GTP to leave out {list}, so this answer doesn’t cover that.',
   cardCoveredBy: '{name} paid for this check.',
   cardCoveredByTeam: '{name}’s team paid for this check.',
   answerAskedOne: '{asker} asked you a question.',
@@ -302,7 +308,9 @@ export const CHAT_COPY = {
   payerAsker: '{asker}, who asked',
   payerAskerEmpty: '{asker} doesn’t have enough usage left for a check right now.',
   payerMe: 'Me',
-  payerMeHint: 'The check counts against your own usage, not a team’s.',
+  payerMeHint: 'The check counts against your own usage.',
+  payerMeHintInTeam: 'The check counts against your own usage, not a team’s.',
+  payerMeEmpty: 'You don’t have enough usage left for this check. Plans open in a new tab, so nothing here is lost.',
   payerTeam: '{team}',
   payerTeamHint: 'The check counts against {team}’s shared usage.',
   askForUsage: 'Ask {asker} to add usage',
@@ -315,7 +323,8 @@ export const CHAT_COPY = {
   exclusionsSees: 'Under each answer, {asker} sees',
   exclusionsNoteFailed: 'GTP couldn’t write the note for {asker}.',
   exclusionsUnclear: 'GTP can’t tell what to leave out. Name a topic, person or period, or clear the field.',
-  exclusionsEverything: 'That leaves out all your records, so GTP would have nothing to check. Narrow it, or clear the field.',
+  exclusionsEverything:
+    'That leaves out all your records, so GTP would have nothing to check. Narrow it, or clear the field.',
   sessionEnded:
     'Your session has ended. GTP no longer has access to your {accounts}, and your emails and files weren’t kept.',
   privacyNote: '{asker} won’t see your {data}.',
@@ -359,6 +368,7 @@ export const CHAT_COPY = {
   ideasExhausted:
     'I don’t have new questions for this yet. Tell me more about what worries you, and I’ll suggest others.',
   badEmail: 'That email doesn’t look right.',
+  blockedRecipient: '{email} isn’t accepting questions from you.',
   ownEmailNeeded: 'Add your email so we can send you the answer.',
   yourEmail: 'Your email',
   codePlaceholder: 'Enter the {length}-digit code above',
@@ -472,6 +482,7 @@ export const CHAT_COPY_COUNTED = [
   'addedMany',
   'addedToMany',
   'removedMany',
+  'leftOutMany',
   'editedMany',
   'resentMany',
   'confirmCancelMany',

@@ -10,6 +10,7 @@ import { MIN_CHARS_PER_TOKEN } from './gemini.constants';
 import { MILLISECONDS_PER_MINUTE } from './time.constants';
 
 export const SHARPEN_MAX_TOKENS = 400;
+export const ADDRESS_TO_YOU_MAX_TOKENS = 400;
 export const SHARPEN_ADDED_PATTERN = /\[\[(.*?)\]\]/g;
 export const SHARPEN_STRAY_MARKER = /\[\[|\]\]/g;
 export const QUESTION_BREAK_PATTERN = /(?<=[?？؟])\s+/g;
@@ -20,7 +21,7 @@ export const FOLLOW_UP_CONTEXT_QUESTIONS = 5;
 
 export const OVERLAP_MAX_TOKENS = 200;
 
-export const EXCLUSIONS_NOTE_MAX_TOKENS = 400;
+export const EXCLUSIONS_NOTE_MAX_TOKENS = 800;
 
 export const UNDERSTAND_REPLY_TOKENS = 900;
 export const UNDERSTAND_MAX_TOKENS =
@@ -49,7 +50,9 @@ export const CHAT_COPY_NOTES: Record<string, string> = {
   yourQuestion: "heading above the questioner's question",
   continue: 'button that moves on to the next step',
   cardExcluded: '{list} is a short phrase GTP wrote, such as "a colleague’s health"',
-  cardExcludedOwn: '{list} is a short phrase GTP wrote, such as "a colleague’s health"',
+  cardExcludedOwn:
+    '{name} is the questioner; {list} is the short phrase GTP shows them, written about the person, such as "their GitHub account"',
+  cardExcludedYou: '{list} is a short phrase GTP wrote to the person, such as "your GitHub account"',
   exclusionsSees: 'small label above the exact line the questioner will see under each answer',
   cardNoteAdd: 'button that sends the person’s own note on an answer',
   cardNoteSave: 'button that saves the changed note',

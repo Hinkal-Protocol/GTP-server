@@ -447,13 +447,16 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
   }
 
   const threadLookup = SLACK_THREAD_LOOKUP_QUERY.test(url.searchParams.get('query') ?? '');
-  const { userId } = slack;
+  const { userId, teamId } = slack;
   const ingestMatch = ({ channel, ...message }: SlackSearchMatch): void => {
-    if (message.team !== slack.teamId) return;
+    const conversation = channel?.id ? slack.conversations.get(channel.id) : undefined;
+    // In Slack Connect channels a message carries its author's workspace, so other companies' posts are kept only when
+    // the channel was listed from the subject's own workspace.
+    const sharedWithTeam = Boolean(conversation?.is_ext_shared && conversation.context_team_id === teamId);
+    if (message.team !== teamId && !sharedWithTeam) return;
     const ownMs = message.user === userId ? Number(message.ts) * MILLISECONDS_PER_SECOND : 0;
     if (ownMs > 0) slack.firstOwnMs = Math.min(slack.firstOwnMs ?? ownMs, ownMs);
 
-    const conversation = channel?.id ? slack.conversations.get(channel.id) : undefined;
     if (!conversation) return;
     if (message.ts && message.text)
       slack.texts.set(`${conversation.id}-${message.ts}`, { text: message.text, user: message.user });

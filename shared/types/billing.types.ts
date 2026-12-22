@@ -1,6 +1,8 @@
-import type { PAY_AS_YOU_GO, PLAN_PRICE_USD } from '../constants/billing.constants';
+import type { CARD_LOCK, PAY_AS_YOU_GO, PLAN_PRICE_USD } from '../constants/billing.constants';
 
 export type PaidPlan = keyof typeof PLAN_PRICE_USD;
+
+export type CardLock = (typeof CARD_LOCK)[keyof typeof CARD_LOCK];
 
 export type CheckoutKind = PaidPlan | typeof PAY_AS_YOU_GO;
 
@@ -52,5 +54,8 @@ export interface BillingInvoice {
 
 export interface BillingDetails {
   card: BillingCard | null;
+  cardLock: CardLock | null;
+  cardFreeAt: string | null;
+  unpaidBillUrl: string | null;
   invoices: BillingInvoice[];
 }

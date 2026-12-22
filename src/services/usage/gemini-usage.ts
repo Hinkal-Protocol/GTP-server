@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { NextFunction, Request, Response } from 'express';
 import { API_ERROR_CODES } from '@gtp/shared';
 import { OVERDRAFT_FEATURES, OVERDRAFT_MAX_USD, USAGE_ERRORS } from '@/constants';
+import { CheckHoldError } from '@/errors';
 import { Logger } from '@/functions/utils';
 import { GeminiUsageModel } from '@/models';
 import type { GeminiRequest, GeminiResponse } from '@/types';
@@ -98,21 +99,21 @@ export const holdCheckUsage = async (usd: number): Promise<void> => {
   const scope = scopes.getStore();
   const questionId = checkIn(scope);
   if (!scope || !questionId) return;
-  if (!(await holdUsage(await payerIn(scope), questionId, usd))) throw outOfUsageError(scope);
+  if (!(await holdUsage(await payerIn(scope), questionId, usd))) {
+    throw new CheckHoldError(outOfUsageError(scope).message, usd);
+  }
 };
 
 export const renewCheckHold = async (): Promise<void> => {
-  const scope = scopes.getStore();
-  const questionId = checkIn(scope);
-  if (scope && questionId) await renewHold(await payerIn(scope), questionId);
+  const questionId = checkIn(scopes.getStore());
+  if (questionId) await renewHold(questionId);
 };
 
 export const releaseCheckHold = async (): Promise<void> => {
-  const scope = scopes.getStore();
-  const questionId = checkIn(scope);
-  if (!scope || !questionId) return;
+  const questionId = checkIn(scopes.getStore());
+  if (!questionId) return;
   try {
-    await releaseHold(await payerIn(scope), questionId);
+    await releaseHold(questionId);
   } catch (error) {
     Logger.error('Releasing a usage hold failed:', error);
   }

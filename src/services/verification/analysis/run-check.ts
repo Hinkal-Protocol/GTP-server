@@ -10,7 +10,13 @@ import { buildEvidence } from '../evidence/proven-evidence';
 import { openSealed } from '../evidence/sealed-evidence';
 import { isCommitted, isSettled } from '../../requests/invite';
 import { touched } from '../../requests/activity';
-import { markCheckAlive, markCheckFailed, markCheckStage, releaseIfIdle } from '../../requests/check-state';
+import {
+  markCheckAlive,
+  markCheckFailed,
+  markCheckStage,
+  noteCheckNeed,
+  releaseIfIdle,
+} from '../../requests/check-state';
 import { sendAskerEmail, sendCheckDoneEmail } from '../../requests/notifications';
 import { noteCheckBlockedForUsage } from '../../requests/usage-notice';
 
@@ -19,6 +25,7 @@ import { saveMemo } from '../memory/memo';
 import { priorFor } from '../memory/prior';
 import { methodCardFor } from '../policy/method-cards';
 import { analyze, buildArtifact, evidenceSummary } from './verify';
+import { CheckHoldError } from '@/errors';
 import { isAnswererOutOfUsage, isOutOfUsage, releaseCheckHold, renewCheckHold } from '@/services/usage/gemini-usage';
 
 const runAnalysis = async (
@@ -134,6 +141,7 @@ export const runCheck = async (
   } catch (error) {
     const message = failureMessageOf(error);
     await markCheckFailed(found.requestId, question.questionId, message);
+    if (error instanceof CheckHoldError) await noteCheckNeed(found.requestId, question.questionId, error.neededUsd);
     if (isOutOfUsage(error) && !isAnswererOutOfUsage(error)) await noteCheckBlockedForUsage(found.requestId);
     throw error;
   } finally {

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   createCheckout,
+  deleteBillingCard,
   deletePayAsYouGo,
   getBillingDetails,
   getBillingTesters,
@@ -21,6 +22,7 @@ router.post('/billing/checkout', rejectUnlessSignedIn, createCheckout);
 router.get('/billing/checkout/:sessionId', rejectUnlessSignedIn, getCheckoutResult);
 router.post('/billing/portal', rejectUnlessSignedIn, openPortal);
 router.get('/billing/details', rejectUnlessSignedIn, getBillingDetails);
+router.delete('/billing/card', rejectUnlessSignedIn, deleteBillingCard);
 router.put('/billing/pay-as-you-go', rejectUnlessSignedIn, putPayAsYouGo);
 router.delete('/billing/pay-as-you-go', rejectUnlessSignedIn, deletePayAsYouGo);
 router.post('/admin/usage-gifts', rejectUnlessAdmin, giveUsage);

@@ -18,6 +18,8 @@ import {
 import { Gemini } from '@/API';
 import { isReadableFile, Logger } from '@/functions/utils';
 import {
+  ADDRESS_TO_YOU_MAX_TOKENS,
+  ADDRESS_TO_YOU_PROMPT,
   EMAIL_ADDRESS,
   FILE_IDEAS_MAX_TOKENS,
   FILE_IDEAS_PROMPT,
@@ -231,9 +233,9 @@ const ideaFilesOf = (
 
 const attachedFilesOf =
   (attached: string[]) =>
-    (value: unknown): string[] => [
-      ...new Set((Array.isArray(value) ? value : []).map(text).filter((name) => attached.includes(name))),
-    ];
+  (value: unknown): string[] => [
+    ...new Set((Array.isArray(value) ? value : []).map(text).filter((name) => attached.includes(name))),
+  ];
 
 // The model names questions by their text; any it didn't take from the history is made up, so it's dropped.
 const chatAction = (value: unknown, { history }: MessageContext): ChatAction | null => {
@@ -313,11 +315,37 @@ const writtenQuestion = (value: unknown, { history, message }: MessageContext): 
     .join(' ');
 };
 
-const alsoAsked = async (value: unknown, action: ChatAction): Promise<UnderstoodQuestion | null> => {
-  const written = text((value as ActionReply | null)?.also).slice(0, QUESTION_MAX_LENGTH);
-  if (action.kind === CHAT_ACTION.finish || !written) return null;
+const withoutAddresses = async (question: string, addresses: string[]): Promise<string> => {
+  const named = addresses.filter((address) => question.toLowerCase().includes(address));
+  if (!named.length) return question;
+  try {
+    const reply = await new Gemini().chat({
+      model: GEMINI_MODEL,
+      feature: 'understand',
+      max_tokens: ADDRESS_TO_YOU_MAX_TOKENS,
+      system: ADDRESS_TO_YOU_PROMPT,
+      content: `ADDRESSES: ${named.join(', ')}\nQUESTION: ${question}`,
+      json: true,
+    });
+    const parsed = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as UnderstandReply;
+    const written = text(parsed.question);
+    return written && !named.some((address) => written.toLowerCase().includes(address)) ? written : question;
+  } catch (error) {
+    Logger.error('Taking the address out of a question failed:', error);
+    return question;
+  }
+};
+
+const alsoAsked = async (
+  value: unknown,
+  action: ChatAction,
+  addresses: string[],
+): Promise<UnderstoodQuestion | null> => {
+  const typed = text((value as ActionReply | null)?.also).slice(0, QUESTION_MAX_LENGTH);
+  if (action.kind === CHAT_ACTION.finish || !typed) return null;
   const named = 'questions' in action ? action.questions : [];
-  if (named.some((question) => comparable(question) === comparable(written))) return null;
+  if (named.some((question) => comparable(question) === comparable(typed))) return null;
+  const written = await withoutAddresses(typed, addresses);
   const sharpened = await sharpenQuestion(written, []);
   return sharpened.kind === SHARPEN_KIND.offTopic ? null : { question: written, sharpened };
 };
@@ -458,7 +486,7 @@ const replyTo = async (
   if (reply?.intent === MESSAGE_INTENT.action) {
     const action = chatAction(reply.action, context);
     if (action) {
-      const also = await alsoAsked(reply.action, action);
+      const also = await alsoAsked(reply.action, action, recipientsOf(reply, context));
       return { intent: MESSAGE_INTENT.action, action, answer, ...(also && { also }) };
     }
     const { kind, name } = (reply.action ?? {}) as ActionReply;
@@ -468,7 +496,11 @@ const replyTo = async (
     }
     const written = writtenQuestion(reply.action, context);
     if (!written) return fixedReply(language, 'actionUnclear');
-    return replyTo({ intent: MESSAGE_INTENT.question, question: written }, context, language);
+    return replyTo(
+      { intent: MESSAGE_INTENT.question, question: written, recipient: reply.recipient },
+      context,
+      language,
+    );
   }
 
   const answers = reply?.intent === MESSAGE_INTENT.help || reply?.intent === UNDERSTAND_CHAT_INTENT;
@@ -481,13 +513,14 @@ const replyTo = async (
   }
 
   const asked = text(reply?.question);
-  const question = asked && ownWords(asked, context) ? asked : text(context.message);
-  const listed = question.length > QUESTION_MAX_LENGTH ? listedQuestions(context.message) : [];
+  const written = asked && ownWords(asked, context) ? asked : text(context.message);
+  const listed = written.length > QUESTION_MAX_LENGTH ? listedQuestions(context.message) : [];
   if (listed.length > 1)
     return { intent: MESSAGE_INTENT.situation, lead: (await copyIn(language)).listedLead, ideas: listed };
   // A pasted CV or long text is not a question; ask for one instead of showing a card the asker can't confirm.
-  if (question.length > QUESTION_MAX_LENGTH) return fixedReply(language, 'longMessage');
+  if (written.length > QUESTION_MAX_LENGTH) return fixedReply(language, 'longMessage');
   const files = sharedFilesOf(reply?.files, context);
+  const question = await withoutAddresses(written, reply ? recipientsOf(reply, context) : []);
   const sharpened = await sharpenQuestion(question, files);
   // An off-topic question would wait for an edit that never comes, so it gets the off-topic reply instead.
   if (sharpened.kind === SHARPEN_KIND.offTopic) return { intent: MESSAGE_INTENT.offTopic };
@@ -507,10 +540,20 @@ const withRecipient = async (
       : '';
   const [listed = ''] = recipients;
   const named = [...new Set([...recipients, picked].filter(Boolean))];
-  const reasons = await Promise.all(named.map(async (email) => (await recipientRefusal(email, askerEmail)).reason));
-  const unreachable = [...new Set(reasons.filter(Boolean))].join(' ');
+  const refusals = await Promise.all(named.map((email) => recipientRefusal(email, askerEmail)));
+  const reasons = refusals.map(({ reason }) => reason);
+  const blocked = named.filter((_, index) => refusals[index].blocked);
+  const unreachable = [...new Set(refusals.filter((refusal) => !refusal.blocked).map(({ reason }) => reason))]
+    .filter(Boolean)
+    .join(' ');
   const [first = '', ...others] = named.filter((_, index) => !reasons[index]);
-  if (picked && !first) return { intent: MESSAGE_INTENT.help, answer: '', unreachable };
+  if (picked && !first)
+    return {
+      intent: MESSAGE_INTENT.help,
+      answer: '',
+      ...(unreachable && { unreachable }),
+      ...(blocked.length > 0 && { blocked }),
+    };
   const explained =
     understood.intent === MESSAGE_INTENT.help &&
     named.some((email, index) => reasons[index] && understood.answer.includes(email.split('@')[1]));
@@ -524,6 +567,7 @@ const withRecipient = async (
     ...(recipient && { recipient }),
     ...(others.length > 0 && { others }),
     ...(unreachable && !explained && { unreachable }),
+    ...(blocked.length > 0 && !explained && { blocked }),
   };
 };
 

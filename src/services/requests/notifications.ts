@@ -204,7 +204,7 @@ const usageBlockedContent = (first: string, portrait: EmailPerson, team: boolean
         portrait,
         title: `${first}’s answer is waiting`,
         paragraphs: [
-          `${first} is ready to answer, but your team’s GTP usage has run out, so GTP can’t generate the answer yet.`,
+          `${first} is ready to answer, but your team doesn’t have enough GTP usage left for the check, so GTP can’t generate the answer yet.`,
           `Turn on pay as you go for the team, or raise its limit, in Settings, Usage. Then ${first} can finish answering.`,
         ],
         cta: { label: 'See plans', url: pricingUrl() },
@@ -214,7 +214,7 @@ const usageBlockedContent = (first: string, portrait: EmailPerson, team: boolean
         portrait,
         title: `${first}’s answer is waiting`,
         paragraphs: [
-          `${first} is ready to answer, but your GTP usage has run out, so GTP can’t generate the answer yet.`,
+          `${first} is ready to answer, but you don’t have enough GTP usage left for the check, so GTP can’t generate the answer yet.`,
           `Upgrade your plan, and ${first} can finish answering.`,
         ],
         cta: { label: 'See plans', url: pricingUrl() },

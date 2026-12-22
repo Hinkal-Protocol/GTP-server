@@ -61,10 +61,12 @@ export interface QuestionRecord {
   comment?: AnswerCommentRecord | null;
   artifact: VerificationArtifact | null;
   check: CheckRecord | null;
+  neededUsd?: number | null;
   depth?: CheckDepth;
   paidBy?: CheckPayer;
   exclusions?: string;
   exclusionsNote?: string;
+  exclusionsOwnNote?: string;
   isPublic: boolean;
   shares?: AnswerShareRecord[];
   memo?: string | null;

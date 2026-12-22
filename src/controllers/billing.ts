@@ -1,8 +1,10 @@
 import {
   API_ERROR_CODES,
+  CARD_LOCK_NOTES,
   EMAIL_PATTERN,
   HttpStatus,
   PAY_AS_YOU_GO,
+  paygLeastLimit,
   paygLimitProblem,
   type PortalRequest,
 } from '@gtp/shared';
@@ -11,6 +13,7 @@ import { BILLING_ERRORS, ERROR_MESSAGES, STRIPE_WEBHOOK_SECRET, TEAM_ERRORS, USA
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { portalUrlFor, startCheckout, startPaygCheckout } from '@/services/billing/checkout';
+import { cardLockOf, removeCards } from '@/services/billing/cards';
 import { billingDetailsFor } from '@/services/billing/details';
 import { fulfillCheckoutSession, handleStripeEvent } from '@/services/billing/fulfill';
 import { giftUsage } from '@/services/billing/grants';
@@ -45,11 +48,13 @@ const rejectUnpaidPayg = async (res: Response, customerId: string | null) => {
 };
 
 const createPaygCheckout = async (req: Request, res: Response, email: string) => {
-  const limit = paygLimitOf(req.body?.limitUsd);
-  if (limit === null) return res.status(HttpStatus.BadRequest).json({ error: BILLING_ERRORS.paygLimit });
   const balance = await peekBalance(email);
+  const { payg } = usageSummaryOf(balance, new Date());
+  const asked = req.body?.limitUsd;
+  const limit = asked === undefined ? paygLeastLimit(payg) : paygLimitOf(asked);
+  if (limit === null) return res.status(HttpStatus.BadRequest).json({ error: BILLING_ERRORS.paygLimit });
   if (balance.paygSubscriptionId) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.paygOn });
-  const problem = paygLimitProblem(limit, usageSummaryOf(balance, new Date()).payg);
+  const problem = paygLimitProblem(limit, payg);
   if (problem) return res.status(HttpStatus.BadRequest).json({ error: problem });
   const rejected = await rejectUnpaidPayg(res, balance.stripeCustomerId);
   if (rejected) return rejected;
@@ -128,6 +133,22 @@ export const getBillingDetails = async (req: Request, res: Response) => {
   } catch (error) {
     Logger.error('loading billing details failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.detailsUnavailable });
+  }
+};
+
+export const deleteBillingCard = async (req: Request, res: Response) => {
+  const session = await requireSession(req, res);
+  if (!session) return undefined;
+  try {
+    const { stripeCustomerId } = await peekBalance(session.email);
+    if (!stripeCustomerId) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.noCard });
+    const { cardLock } = await cardLockOf(stripeCustomerId);
+    if (cardLock) return res.status(HttpStatus.Conflict).json({ error: CARD_LOCK_NOTES[cardLock] });
+    await removeCards(stripeCustomerId);
+    return res.status(HttpStatus.Ok).json(await billingDetailsFor(session.email));
+  } catch (error) {
+    Logger.error('removing the card failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
   }
 };
 

@@ -42,12 +42,15 @@ const setCheck = async (requestId: string, questionId: string, check: CheckRecor
 };
 
 export const checkChoiceFrom = (body: unknown): CheckChoice => {
-  const { depth, exclusions, exclusionsNote, exclusionsNoteSignature, paidBy } = (body ?? {}) as Partial<CheckChoice>;
+  const { depth, exclusions, exclusionsNote, exclusionsOwnNote, exclusionsNoteSignature, paidBy } = (body ??
+    {}) as Partial<CheckChoice>;
   return {
     depth: CHECK_DEPTH_VALUES.includes(depth as CheckDepth) ? (depth as CheckDepth) : CHECK_DEPTH.standard,
     exclusions: typeof exclusions === 'string' ? exclusions.trim().slice(0, CHECK_EXCLUSIONS_MAX_LENGTH) : '',
     exclusionsNote:
       typeof exclusionsNote === 'string' ? exclusionsNote.trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH) : '',
+    exclusionsOwnNote:
+      typeof exclusionsOwnNote === 'string' ? exclusionsOwnNote.trim().slice(0, CHECK_EXCLUSIONS_NOTE_MAX_LENGTH) : '',
     exclusionsNoteSignature: typeof exclusionsNoteSignature === 'string' ? exclusionsNoteSignature : '',
     paidBy: CHECK_PAYER_VALUES.includes(paidBy as CheckPayer) ? (paidBy as CheckPayer) : CHECK_PAYER.asker,
   };
@@ -78,6 +81,7 @@ export const markCheckRunning = async (
           'questions.$.paidBy': choice.paidBy,
           'questions.$.exclusions': choice.exclusions,
           'questions.$.exclusionsNote': choice.exclusionsNote,
+          'questions.$.exclusionsOwnNote': choice.exclusionsOwnNote,
         }),
         ...touched(),
       },
@@ -123,13 +127,20 @@ export const releaseIfIdle = async (requestId: string): Promise<void> => {
   );
 };
 
+export const noteCheckNeed = async (requestId: string, questionId: string, usd: number): Promise<void> => {
+  await RequestModel.updateOne(
+    { requestId, 'questions.questionId': questionId },
+    { $set: { 'questions.$.neededUsd': usd } },
+  );
+};
+
 export const markCheckFailed = async (requestId: string, questionId: string, error: string): Promise<void> => {
   await setCheck(requestId, questionId, { state: CHECK_STATE.failed, stage: null, aliveAt: null, error });
   await releaseIfIdle(requestId);
 };
 
-export const abortProving = async (requestId: string, questionId: string, runId: string): Promise<void> => {
-  await RequestModel.updateOne(
+export const abortProving = async (requestId: string, questionId: string, runId: string): Promise<boolean> => {
+  const { modifiedCount } = await RequestModel.updateOne(
     {
       requestId,
       questions: trusted({
@@ -154,4 +165,5 @@ export const abortProving = async (requestId: string, questionId: string, runId:
       },
     },
   );
+  return modifiedCount > 0;
 };

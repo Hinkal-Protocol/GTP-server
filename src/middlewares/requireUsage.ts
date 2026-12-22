@@ -1,23 +1,16 @@
 import { API_ERROR_CODES, CHECK_PAYER, type CheckPayer, HttpStatus } from '@gtp/shared';
 import type { NextFunction, Request, Response } from 'express';
-import { CHECK_RESERVE_USD, ERROR_MESSAGES, TEAM_ERRORS, USAGE_ERRORS } from '@/constants';
+import { ERROR_MESSAGES, TEAM_ERRORS, USAGE_ERRORS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
 import { checkChoiceFrom } from '@/services/requests/check-state';
+import { checkNeedRequests, checkNeedsOf } from '@/services/requests/invite';
 import { isSubjectOf } from '@/services/requests/requests';
 import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
 import { liveTeam, membershipOf } from '@/services/teams/teams';
 import { peekBalance } from '@/services/usage/balances';
 import { answererPays, chargeAnswerer, scopedPayerOf } from '@/services/usage/gemini-usage';
-import {
-  heldUsd,
-  isIpPayer,
-  isTeamPayer,
-  liveHolds,
-  planUsable,
-  remainingUsd,
-  teamPayer,
-} from '@/services/usage/spend';
+import { canStartCheck, isIpPayer, isTeamPayer, planUsable, remainingUsd, teamPayer } from '@/services/usage/spend';
 import type { AccountDocument } from '@/types';
 import { sessionFromRequest } from './requireSession';
 
@@ -26,14 +19,13 @@ interface Blocked {
   planEnded: boolean;
 }
 
-const blockedPayer = async (req: Request, reserve: number, countHolds = false): Promise<Blocked | null> => {
+const blockedPayer = async (req: Request): Promise<Blocked | null> => {
   try {
     const payer = await scopedPayerOf(req);
     const balance = await peekBalance(payer);
     const now = new Date();
     const planEnded = isTeamPayer(payer) && !planUsable(balance, now);
-    const left = remainingUsd(balance, now) - (countHolds ? heldUsd(liveHolds(balance, now)) : 0);
-    return !planEnded && left > reserve ? null : { payer, planEnded };
+    return !planEnded && remainingUsd(balance, now) > 0 ? null : { payer, planEnded };
   } catch (error) {
     Logger.error('checking usage failed:', error);
     return null;
@@ -41,7 +33,7 @@ const blockedPayer = async (req: Request, reserve: number, countHolds = false): 
 };
 
 export const rejectWithoutUsage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  const blocked = await blockedPayer(req, 0);
+  const blocked = await blockedPayer(req);
   if (!blocked) {
     next();
     return;
@@ -57,13 +49,25 @@ export const rejectWithoutUsage = async (req: Request, res: Response, next: Next
   });
 };
 
+const blockedCheckPayer = async (req: Request): Promise<string | null> => {
+  try {
+    const payer = await scopedPayerOf(req);
+    const [found] = await checkNeedRequests({ requestId: String(req.params.requestId) });
+    const needs = found ? checkNeedsOf(found) : [];
+    return canStartCheck(await peekBalance(payer), new Date(), needs) ? null : payer;
+  } catch (error) {
+    Logger.error('checking usage for a check failed:', error);
+    return null;
+  }
+};
+
 export const rejectCheckWithoutUsage = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  const blocked = await blockedPayer(req, CHECK_RESERVE_USD, true);
+  const blocked = await blockedCheckPayer(req);
   if (!blocked) {
     next();
     return;
   }
-  if (answererPays() && isTeamPayer(blocked.payer)) {
+  if (answererPays() && isTeamPayer(blocked)) {
     res
       .status(HttpStatus.PaymentRequired)
       .json({ error: USAGE_ERRORS.answererTeamOutOfUsage, code: API_ERROR_CODES.answererTeamOutOfUsage });
@@ -81,7 +85,7 @@ export const rejectCheckWithoutUsage = async (req: Request, res: Response, next:
     .json({ error: USAGE_ERRORS.askerOutOfUsage, code: API_ERROR_CODES.askerOutOfUsage });
 };
 
-const answererPayerOf = async (
+export const answererPayerOf = async (
   session: Pick<AccountDocument, 'email' | 'googleSub'>,
   paidBy: CheckPayer,
   askerTeamId: string | null,

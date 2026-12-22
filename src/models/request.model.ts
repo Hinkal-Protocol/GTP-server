@@ -150,10 +150,12 @@ const questionSchema = new Schema<QuestionRecord>(
     comment: { type: commentSchema, default: null },
     artifact: { type: artifactSchema, default: null },
     check: { type: checkSchema, default: null },
+    neededUsd: { type: Number, default: null },
     depth: { type: String, enum: CHECK_DEPTH_VALUES, default: CHECK_DEPTH.standard },
     paidBy: { type: String, enum: CHECK_PAYER_VALUES, default: CHECK_PAYER.asker },
     exclusions: { ...encryptedString, default: '' },
     exclusionsNote: { ...encryptedString, default: '' },
+    exclusionsOwnNote: { ...encryptedString, default: '' },
     isPublic: { type: Boolean, default: false },
     shares: { type: [shareSchema], default: undefined },
     memo: { ...encryptedString, default: null }, // private: never put in a client view

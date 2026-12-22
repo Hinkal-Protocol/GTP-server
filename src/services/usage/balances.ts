@@ -1,4 +1,11 @@
-import { FREE_GRANT_USD, IP_USAGE_WINDOW_MS, USAGE_WRITE_RETRIES } from '@/constants';
+import { sleep } from '@gtp/shared';
+import {
+  FREE_GRANT_USD,
+  HOLD_RETRY_JITTER_MS,
+  HOLD_WRITE_RETRIES,
+  IP_USAGE_WINDOW_MS,
+  USAGE_WRITE_RETRIES,
+} from '@/constants';
 import { Logger } from '@/functions/utils';
 import { UsageBalanceModel } from '@/models';
 import { reportPaygUsage } from '@/services/billing/meter';
@@ -74,8 +81,28 @@ export const spendUsage = async (
     await spendUsage(payer, usd, tokens, questionId, attempt + 1);
     return;
   }
-  // The next spend takes this debt from the payer's wallets
   await UsageBalanceModel.updateOne({ payer }, { $inc: { overUsd: usd, tokensUsed: tokens, revision: 1 } });
+  await settleUsage(payer);
+};
+
+// Debt is paid from whatever the payer has as soon as they have it, so it only stays while nothing can cover it
+export const settleUsage = async (payer: string, attempt = 0): Promise<void> => {
+  if (isIpPayer(payer)) return;
+  const balance = await balanceOf(payer);
+  if (balance.overUsd <= 0) return;
+  const spend = spendFrom(balance, 0, new Date());
+  if (spend.overUsd >= balance.overUsd) return;
+  const { modifiedCount } = await UsageBalanceModel.updateOne(
+    { payer, revision: balance.revision },
+    { $set: spend, $inc: { revision: 1 } },
+  );
+  if (modifiedCount) {
+    if (spend.paygUsedUsd > balance.paygUsedUsd) {
+      reportPaygUsage(payer).catch((error: unknown) => Logger.error('Reporting pay-as-you-go usage failed:', error));
+    }
+    return;
+  }
+  if (attempt < USAGE_WRITE_RETRIES) await settleUsage(payer, attempt + 1);
 };
 
 // A check's estimate is set aside while it runs, so checks running at once can't all count on the same usage
@@ -89,20 +116,22 @@ export const holdUsage = async (payer: string, questionId: string, usd: number, 
     { $set: { holds: [...others, { questionId, usd, at: now }] }, $inc: { revision: 1 } },
   );
   if (modifiedCount) return true;
-  if (attempt >= USAGE_WRITE_RETRIES) throw new Error('Holding usage lost a race');
+  if (attempt >= HOLD_WRITE_RETRIES) throw new Error('Holding usage lost a race');
+  await sleep(Math.random() * HOLD_RETRY_JITTER_MS);
   return holdUsage(payer, questionId, usd, attempt + 1);
 };
 
-export const renewHold = async (payer: string, questionId: string): Promise<void> => {
-  await UsageBalanceModel.updateOne(
-    { payer, 'holds.questionId': questionId },
+// Question ids are unique, so a hold is found without knowing who pays for it
+export const renewHold = async (questionId: string): Promise<void> => {
+  await UsageBalanceModel.updateMany(
+    { 'holds.questionId': questionId },
     { $set: { 'holds.$.at': new Date() }, $inc: { revision: 1 } },
   );
 };
 
-export const releaseHold = async (payer: string, questionId: string): Promise<void> => {
-  await UsageBalanceModel.updateOne(
-    { payer, 'holds.questionId': questionId },
+export const releaseHold = async (questionId: string): Promise<void> => {
+  await UsageBalanceModel.updateMany(
+    { 'holds.questionId': questionId },
     { $pull: { holds: { questionId } }, $inc: { revision: 1 } },
   );
 };

@@ -53,5 +53,6 @@ const usageBalanceSchema = new Schema<UsageBalanceDocument>(
 
 // Only anonymous balances get expiresAt; a null one never expires
 usageBalanceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+usageBalanceSchema.index({ 'holds.questionId': 1 });
 
 export const UsageBalanceModel = mongoose.model<UsageBalanceDocument>('UsageBalance', usageBalanceSchema);

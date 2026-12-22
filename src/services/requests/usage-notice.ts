@@ -7,6 +7,7 @@ import { peekBalance } from '@/services/usage/balances';
 import { canStartCheck, isTeamPayer, teamIdOfPayer } from '@/services/usage/spend';
 import type { RequestDocument } from '@/types';
 import { touched } from './activity';
+import { checkNeedRequests, checkNeedsOf } from './invite';
 import { sendUsageBackEmail, sendUsageBlockedEmail } from './notifications';
 
 export const noteCheckBlockedForUsage = async (requestId: string): Promise<void> => {
@@ -31,19 +32,20 @@ export const noteCheckBlockedForUsage = async (requestId: string): Promise<void>
 export const noteUsageBack = async (payer: string): Promise<void> => {
   try {
     const now = new Date();
-    if (!canStartCheck(await peekBalance(payer), now)) return;
-    const asker = isTeamPayer(payer) ? { teamId: teamIdOfPayer(payer) } : { requesterEmail: payer, teamId: null };
-    const blocked = await RequestModel.find(
-      {
-        ...asker,
-        status: REQUEST_STATUS.accepted,
-        checkBlockedAt: trusted({ $ne: null }),
-        checkUnblockedAt: null,
-      },
-      { requestId: 1 },
-    ).lean<Pick<RequestDocument, 'requestId'>[]>();
+    const balance = await peekBalance(payer);
+    if (!canStartCheck(balance, now)) return;
+    const asker = isTeamPayer(payer)
+      ? { teamId: teamIdOfPayer(payer) }
+      : { requesterEmail: payer.toLowerCase(), teamId: null };
+    const blocked = await checkNeedRequests({
+      ...asker,
+      status: REQUEST_STATUS.accepted,
+      checkBlockedAt: { $ne: null },
+      checkUnblockedAt: null,
+    });
+    const runnable = blocked.filter((request) => canStartCheck(balance, now, checkNeedsOf(request)));
     await Promise.all(
-      blocked.map(async ({ requestId }) => {
+      runnable.map(async ({ requestId }) => {
         const found = await RequestModel.findOneAndUpdate(
           { requestId, checkUnblockedAt: null },
           { $set: { checkUnblockedAt: now, ...touched() } },

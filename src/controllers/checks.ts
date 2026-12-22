@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Request, Response } from 'express';
 import {
+  ACCOUNT_NAMES,
   AccountId,
   type AnalyzeInput,
   API_ERROR_CODES,
   CHECK_EXCLUSIONS_MAX_LENGTH,
+  CHECK_PAYER,
   CHECK_STAGE,
   CHECK_STATE,
   type CheckPayerStatus,
@@ -14,6 +16,7 @@ import {
   type ExclusionsNoteResponse,
   HttpStatus,
   QUESTION_DECISION,
+  QUESTION_IDS_SEPARATOR,
   type SealProofsInput,
   type SealProofsResponse,
 } from '@gtp/shared';
@@ -27,6 +30,7 @@ import {
 } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
+import { answererPayerOf } from '@/middlewares/requireUsage';
 import {
   abortProving,
   checkChoiceFrom,
@@ -35,11 +39,18 @@ import {
   markCheckFailed,
   markCheckRunning,
 } from '@/services/requests/check-state';
-import { isCommitted, isTerminal } from '@/services/requests/invite';
+import { checkNeedOf, checkNeedsOf, isCommitted, isTerminal, plannedCheckNeedsOf } from '@/services/requests/invite';
 import { askerWording, findQuestion, findRequest, isSubjectOf } from '@/services/requests/requests';
 import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
 import { peekBalance } from '@/services/usage/balances';
-import { isOutOfUsage, outOfUsageReply } from '@/services/usage/gemini-usage';
+import {
+  holdCheckUsage,
+  isAnswererOutOfUsage,
+  isOutOfUsage,
+  outOfUsageReply,
+  releaseCheckHold,
+  renewCheckHold,
+} from '@/services/usage/gemini-usage';
 import { askerPayerOf } from '@/services/usage/payer';
 import { canStartCheck } from '@/services/usage/spend';
 import { describeAnalysisError, runCheck } from '@/services/verification/analysis/run-check';
@@ -138,6 +149,14 @@ export const beginCheck = async (req: Request, res: Response) => {
     ) {
       return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.exclusionsNoteMissing });
     }
+    // Held from the start, so another request's check can't spend this usage while the browser proves
+    try {
+      await holdCheckUsage(checkNeedOf(target.question).usd);
+    } catch (error) {
+      if (!isOutOfUsage(error)) throw error;
+      if (!isAnswererOutOfUsage(error)) await noteCheckBlockedForUsage(requestId);
+      return res.status(HttpStatus.PaymentRequired).json(outOfUsageReply(error));
+    }
     if (!(await markCheckRunning(requestId, target.question.questionId, runId, CHECK_STAGE.proving, choice))) {
       return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.checkAlreadyRunning });
     }
@@ -167,6 +186,9 @@ const subjectRequest = async (req: Request, res: Response) => {
   return { found, session };
 };
 
+const connectedAccountsOf = (value: unknown): AccountId[] =>
+  Array.isArray(value) ? [...new Set(value.filter((account): account is AccountId => account in ACCOUNT_NAMES))] : [];
+
 export const noteExclusions = async (req: Request, res: Response) => {
   try {
     const target = await subjectRequest(req, res);
@@ -178,15 +200,16 @@ export const noteExclusions = async (req: Request, res: Response) => {
     if (isTerminal(found) || !open) {
       return res.status(HttpStatus.Conflict).json({ error: ERROR_MESSAGES.alreadyAnswered });
     }
-    const { exclusions } = (req.body ?? {}) as Partial<ExclusionsNoteInput>;
+    const { exclusions, connected } = (req.body ?? {}) as Partial<ExclusionsNoteInput>;
     const text = typeof exclusions === 'string' ? exclusions.trim() : '';
     if (!text || text.length > CHECK_EXCLUSIONS_MAX_LENGTH) {
       return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.exclusionsInvalid });
     }
-    const { clear, everything, note } = await exclusionsNoteFor(
+    const { clear, everything, note, ownNote } = await exclusionsNoteFor(
       text,
       found.questions.map(askerWording),
       found.language,
+      connectedAccountsOf(connected),
     );
     if (everything) {
       return res
@@ -200,24 +223,39 @@ export const noteExclusions = async (req: Request, res: Response) => {
     }
     if (!note) return res.status(HttpStatus.ServerError).json({ error: REQUEST_ERRORS.exclusionsNoteFailed });
     const signature = signExclusionsNote({ googleSub: session.googleSub, requestId: found.requestId }, text, note);
-    return res.status(HttpStatus.Ok).json({ note, signature } satisfies ExclusionsNoteResponse);
+    return res.status(HttpStatus.Ok).json({ note, ownNote, signature } satisfies ExclusionsNoteResponse);
   } catch {
     Logger.error('writing the exclusions note failed');
     return res.status(HttpStatus.ServerError).json({ error: REQUEST_ERRORS.exclusionsNoteFailed });
   }
 };
 
-const canAskerPay = async (found: NonNullable<RequestDoc>): Promise<boolean> => {
-  const asker = askerPayerOf(found);
-  return asker !== null && canStartCheck(await peekBalance(asker), new Date());
+const canPay = async (
+  found: NonNullable<RequestDoc>,
+  payer: string | null,
+  questionIds: string[] | null = null,
+): Promise<boolean> => {
+  const needs = questionIds ? plannedCheckNeedsOf(found, questionIds) : checkNeedsOf(found);
+  return payer !== null && canStartCheck(await peekBalance(payer), new Date(), needs);
 };
+
+const plannedQuestionIds = (req: Request): string[] | null =>
+  typeof req.query.questionIds === 'string' ? req.query.questionIds.split(QUESTION_IDS_SEPARATOR) : null;
 
 export const getCheckPayer = async (req: Request, res: Response) => {
   try {
     const target = await subjectRequest(req, res);
     if (!target) return undefined;
-    const { found } = target;
-    return res.status(HttpStatus.Ok).json({ askerCanPay: await canAskerPay(found) } satisfies CheckPayerStatus);
+    const { found, session } = target;
+    const questionIds = plannedQuestionIds(req);
+    const askerTeamId = found.teamId ?? null;
+    const answerer = await answererPayerOf(session, CHECK_PAYER.answerer, askerTeamId);
+    const team = await answererPayerOf(session, CHECK_PAYER.team, askerTeamId);
+    return res.status(HttpStatus.Ok).json({
+      askerCanPay: await canPay(found, askerPayerOf(found), questionIds),
+      answererCanPay: await canPay(found, answerer, questionIds),
+      teamCanPay: team === null || (await canPay(found, team, questionIds)),
+    } satisfies CheckPayerStatus);
   } catch {
     Logger.error('reading who can pay for a check failed');
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
@@ -233,7 +271,8 @@ export const askForUsage = async (req: Request, res: Response) => {
     if (!isCommitted(found)) {
       return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.commitBeforeAnswer });
     }
-    if (await canAskerPay(found)) return res.status(HttpStatus.Conflict).json({ error: USAGE_ERRORS.askerHasUsage });
+    if (await canPay(found, askerPayerOf(found)))
+      return res.status(HttpStatus.Conflict).json({ error: USAGE_ERRORS.askerHasUsage });
     await noteCheckBlockedForUsage(found.requestId);
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch {
@@ -248,7 +287,7 @@ export const abortCheck = async (req: Request, res: Response) => {
     const target = await checkTarget(req, res);
     if (!target) return undefined;
     const { found, question, runId } = target;
-    if (runId) await abortProving(found.requestId, question.questionId, runId);
+    if (runId && (await abortProving(found.requestId, question.questionId, runId))) await releaseCheckHold();
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch {
     Logger.error('aborting a check failed');
@@ -262,6 +301,7 @@ export const keepCheckAlive = async (req: Request, res: Response) => {
     const target = await checkTarget(req, res);
     if (!target) return undefined;
     await markCheckAlive(target.found.requestId, target.question.questionId, target.runId);
+    await renewCheckHold();
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch {
     Logger.error('keeping a check alive failed');
@@ -325,6 +365,7 @@ export const sealProofs = async (req: Request, res: Response) => {
     } catch (error) {
       const message = describeAnalysisError(error);
       await markCheckFailed(found.requestId, question.questionId, message);
+      await releaseCheckHold();
       return res.status(HttpStatus.BadGateway).json({ error: message });
     }
   } catch {

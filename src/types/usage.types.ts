@@ -9,6 +9,8 @@ export interface UsageHold {
   at: Date;
 }
 
+export type CheckNeed = Pick<UsageHold, 'questionId' | 'usd'>;
+
 export interface UsageBalanceDocument {
   payer: string;
   plan: string | null;
@@ -68,6 +70,15 @@ export type UsageSpend = Pick<
   UsageBalanceDocument,
   'carriedUsedUsd' | 'monthlyUsedUsd' | 'giftedUsedUsd' | 'freeUsedUsd' | 'paygUsedUsd' | 'overUsd' | 'buckets'
 >;
+
+export type UsageWallet = 'carried' | 'monthly' | 'gifted' | 'free' | 'payg';
+
+export type UsageRooms = Record<UsageWallet, number>;
+
+export interface SettledUsage {
+  rooms: UsageRooms;
+  owedUsd: number;
+}
 
 export interface PaygPeriod {
   payer: string;

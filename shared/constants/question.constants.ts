@@ -4,6 +4,8 @@ export const SHARPEN_KIND = {
   offTopic: 'off_topic',
   multiple: 'multiple',
   failed: 'failed',
+  outOfUsage: 'out_of_usage',
+  ipUsageLimit: 'ip_usage_limit',
 };
 
 export const MESSAGE_INTENT = {
@@ -32,6 +34,7 @@ export const QUESTION_MAX_LENGTH = 500;
 export const IDEAS_PER_BATCH = 8;
 export const IDEAS_QUEUE_MAX = 40;
 export const REQUEST_QUESTIONS_MAX = 20;
+export const QUESTION_IDS_SEPARATOR = ',';
 
 export const DECLINE_NOTE_MAX_LENGTH = 280;
 export const CHECK_EXCLUSIONS_MAX_LENGTH = 280;

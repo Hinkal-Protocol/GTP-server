@@ -2,7 +2,7 @@ import type { BillingCard, BillingDetails, BillingInvoice } from '@gtp/shared';
 import type Stripe from 'stripe';
 import { BILLING_INVOICES_SHOWN, STRIPE_LIST_MAX } from '@/constants';
 import { peekBalance } from '@/services/usage/balances';
-import { defaultPaymentMethodOf } from './cards';
+import { cardLockOf, defaultPaymentMethodOf, NO_CARD_LOCK } from './cards';
 import { paygPriceId, planOfPrice } from './prices';
 import { stripe } from './stripe';
 
@@ -33,7 +33,7 @@ const invoiceOf = async (invoice: Stripe.Invoice): Promise<BillingInvoice> => {
 
 export const billingDetailsFor = async (email: string): Promise<BillingDetails> => {
   const { stripeCustomerId, subscriptionId, paygSubscriptionId } = await peekBalance(email);
-  if (!stripeCustomerId) return { card: null, invoices: [] };
+  if (!stripeCustomerId) return { card: null, ...NO_CARD_LOCK, invoices: [] };
   const [card, invoices] = await Promise.all([
     defaultPaymentMethodOf(stripeCustomerId, [subscriptionId, paygSubscriptionId]),
     stripe.invoices.list({ customer: stripeCustomerId, status: 'paid', limit: STRIPE_LIST_MAX }),
@@ -41,5 +41,9 @@ export const billingDetailsFor = async (email: string): Promise<BillingDetails> 
   const charged = invoices.data
     .filter(({ amount_paid: amountPaid }) => amountPaid > 0)
     .slice(0, BILLING_INVOICES_SHOWN);
-  return { card: cardOf(card), invoices: await Promise.all(charged.map(invoiceOf)) };
+  const [lock, shown] = await Promise.all([
+    card ? cardLockOf(stripeCustomerId) : NO_CARD_LOCK,
+    Promise.all(charged.map(invoiceOf)),
+  ]);
+  return { card: cardOf(card), ...lock, invoices: shown };
 };

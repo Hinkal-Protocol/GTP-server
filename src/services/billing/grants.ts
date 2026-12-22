@@ -1,16 +1,16 @@
 import { type PaidPlan, PLAN_PRICE_USD } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import {
+  OVER_USD_RATE,
   PAYG_CANCELING,
-  PAYG_MARKUP,
   PLAN_USAGE_SHARE,
   STRIPE_SUBSCRIPTION_STATUS,
   USAGE_WRITE_RETRIES,
 } from '@/constants';
 import { UsageBalanceModel } from '@/models';
 import { noteUsageBack } from '@/services/requests/usage-notice';
-import { balanceOf } from '@/services/usage/balances';
-import { includedLeftUsd } from '@/services/usage/spend';
+import { balanceOf, settleUsage } from '@/services/usage/balances';
+import { owedUsdOf } from '@/services/usage/spend';
 import type { CarriedUsage, PaygPeriod, UsageBalanceDocument } from '@/types';
 
 interface PlanPeriod {
@@ -72,6 +72,7 @@ export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<
     },
   );
   if (modifiedCount) {
+    await settleUsage(payer);
     await noteUsageBack(payer);
     return;
   }
@@ -86,6 +87,7 @@ export const updatePlan = async ({ payer, status, cancelsAt, subscriptionId }: P
     { payer, subscriptionId: trusted({ $in: [subscriptionId, null] }) },
     { $set: { status, cancelsAt, subscriptionId }, $inc: { revision: 1 } },
   );
+  await settleUsage(payer);
 };
 
 export const endPlan = async (payer: string, subscriptionId: string): Promise<void> => {
@@ -111,13 +113,14 @@ export const endPlan = async (payer: string, subscriptionId: string): Promise<vo
 export const giftUsage = async (payer: string, usd: number): Promise<UsageBalanceDocument> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne({ payer }, { $inc: { giftedUsd: usd, revision: 1 } });
+  await settleUsage(payer);
   await noteUsageBack(payer);
   return balanceOf(payer);
 };
 
 // Debt the included usage can't cover moves into the new month's limit, so the used bar shows it
 const paygDebtOf = (balance: UsageBalanceDocument, now: Date): number =>
-  Math.min(Math.max(0, -includedLeftUsd(balance, now)), (balance.paygLimitUsd ?? 0) / PAYG_MARKUP);
+  Math.min(owedUsdOf(balance, now), balance.paygLimitUsd ?? 0);
 
 export const syncPaygPeriod = async (period: PaygPeriod, attempt = 0): Promise<boolean> => {
   const { payer, subscriptionId, status, start, end } = period;
@@ -134,12 +137,13 @@ export const syncPaygPeriod = async (period: PaygPeriod, attempt = 0): Promise<b
         paygStatus: status,
         paygPeriodStart: start,
         paygPeriodEnd: end,
-        ...(newMonth && { paygUsedUsd: debt * PAYG_MARKUP, paygReportedUsd: 0, overUsd: balance.overUsd - debt }),
+        ...(newMonth && { paygUsedUsd: debt, paygReportedUsd: 0, overUsd: balance.overUsd - debt / OVER_USD_RATE }),
       },
       $inc: { revision: 1 },
     },
   );
   if (modifiedCount) {
+    await settleUsage(payer);
     await noteUsageBack(payer);
     return true;
   }
@@ -172,5 +176,6 @@ export const markPaygCanceling = async (payer: string, subscriptionId: string): 
 export const setPaygLimit = async (payer: string, limitUsd: number): Promise<void> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne({ payer }, { $set: { paygLimitUsd: limitUsd }, $inc: { revision: 1 } });
+  await settleUsage(payer);
   await noteUsageBack(payer);
 };

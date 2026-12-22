@@ -127,6 +127,25 @@ export const deleteDraft = async (req: Request, res: Response) => {
   }
 };
 
+export const detachDraft = async (req: Request, res: Response) => {
+  const draftId = String(req.params.draftId);
+  if (!DRAFT_ID_PATTERN.test(draftId)) return res.status(HttpStatus.BadRequest).json({ error: DRAFT_ERRORS.invalid });
+
+  try {
+    const session = await requireSession(req, res);
+    if (!session) return undefined;
+
+    await DraftModel.updateOne(
+      { owner: session.googleSub, draftId },
+      { $unset: { subjectEmail: '' }, $set: { updatedAt: new Date() } },
+    );
+    return res.status(HttpStatus.Ok).json({ ok: true });
+  } catch (error) {
+    Logger.error('detaching a draft failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
+  }
+};
+
 export const uploadDraftFile = async (req: Request, res: Response) => {
   try {
     const session = await requireSession(req, res);

@@ -11,6 +11,8 @@ export interface SlackConversation {
   name?: string;
   is_im?: boolean;
   is_mpim?: boolean;
+  is_ext_shared?: boolean;
+  context_team_id?: string;
   user?: string;
   created?: number;
 }
