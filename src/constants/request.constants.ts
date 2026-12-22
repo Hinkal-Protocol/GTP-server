@@ -67,6 +67,7 @@ export const REQUEST_ERRORS = {
   exclusionsNoteMissing: 'Wait for GTP’s note about what you left out, then run the check.',
   exclusionsNoteFailed: 'GTP couldn’t write the note about what you left out. Try again.',
   exclusionsUnclear: 'GTP can’t tell what to leave out. Name a topic, person or period, or clear the field.',
+  exclusionsEverything: 'That leaves out all your records, so GTP would have nothing to check. Narrow it, or clear the field.',
   hideWhileChecking: 'A check is running in this chat. You can delete it once the check finishes.',
   checkInterrupted: 'The check was interrupted. Nothing was decided about you.',
   shareEmailInvalid: 'Enter a valid email address.',

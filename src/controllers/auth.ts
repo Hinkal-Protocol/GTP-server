@@ -28,7 +28,6 @@ import {
   sessionEntriesFrom,
 } from '@/services/auth/session-cookie';
 import { attentionOf } from '@/services/requests/attention';
-import { hasOpenTeamInvite } from '@/services/teams/invites';
 import { sessionFromRequest } from '@/middlewares/requireSession';
 import type { AccountDocument } from '@/types';
 
@@ -61,7 +60,7 @@ export const signInWithGoogle = async (req: Request, res: Response) => {
       return res.status(HttpStatus.BadRequest).json({ error: ERROR_MESSAGES.tooManyAccounts });
     }
     const granted = await grantAccessOnSignIn(req, res, account);
-    if (INVITATION_REQUIRED && !granted && !(await hasOpenTeamInvite(account.email))) {
+    if (INVITATION_REQUIRED && !granted) {
       return res.status(HttpStatus.Forbidden).json({ error: ACCESS_ERRORS.notInvited, email: account.email });
     }
     await account.save();

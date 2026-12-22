@@ -14,7 +14,7 @@ import { senderListOf, withSenders } from '../evidence/senders';
 import { checkPeople } from '../people/check-people';
 import { judgeQuestion } from '../policy/judge';
 import type { Analysis, AskerIdentity, EvidenceCoverage, RawEvidenceItem, SourceProfile, WorkItem } from '@/types';
-import { MILLISECONDS_PER_YEAR } from '@/constants';
+import { ATTACHMENT_ID_MARK, MILLISECONDS_PER_YEAR } from '@/constants';
 import { firstNameFromNames, questionWithFile } from '@/functions/utils';
 import { holdCheckUsage } from '@/services/usage/gemini-usage';
 import { checkCostOf } from './check-cost';
@@ -46,6 +46,7 @@ export const analyze = async (input: {
   shows?: string;
   depth?: CheckDepth;
   exclusions?: string;
+  language?: string;
   onStage?: (stage: CheckStage) => Promise<void>;
 }): Promise<Analysis> => {
   const items = collect(input.items, input.subjectEmail, input.ownEmails);
@@ -68,7 +69,15 @@ export const analyze = async (input: {
     input.depth,
     subjectName,
   );
-  const senders = senderListOf(items, extraction.events);
+  // With EXCLUDED, only items behind surviving events count, so the period read and the senders' dates never show an
+  // excluded one. A surviving attachment keeps its email, which carries its sender.
+  const kept = new Set(extraction.events.map((event) => event.source_commitment));
+  const keptItems = items.filter((item) => kept.has(item.provenance.content_hash));
+  const parents = new Set(keptItems.map((item) => item.id.split(ATTACHMENT_ID_MARK)[0]));
+  const covered = input.exclusions
+    ? items.filter((item) => kept.has(item.provenance.content_hash) || parents.has(item.id))
+    : items;
+  const senders = senderListOf(covered, extraction.events);
   const events = withSenders(extraction.events, senders);
   const { usedFallback, itemsAnalyzed } = extraction;
 
@@ -76,7 +85,7 @@ export const analyze = async (input: {
   const result = input.predicate
     ? await judgeQuestion(events, input.predicate, {
         asker: input.asker ?? null,
-        coverage: { ...coverageOf(items), ...(input.sources?.length && { sources: input.sources }) },
+        coverage: { ...coverageOf(covered), ...(input.sources?.length && { sources: input.sources }) },
         prior: input.prior ?? '',
         purpose: input.purpose ?? '',
         subjectName,
@@ -84,6 +93,7 @@ export const analyze = async (input: {
         ...(shows && { shows }),
         ...(input.depth && { depth: input.depth }),
         ...(input.exclusions && { exclusions: input.exclusions }),
+        ...(input.language && { language: input.language }),
         senders,
         checkPeople,
       })

@@ -358,6 +358,14 @@ const reviewCountLine = (own: GithubSearchItem[], reviews: Map<string, GithubPul
     .join('; ');
 };
 
+const ownCountsLine = (own: GithubSearchItem[]): string => {
+  const pulls = own.filter((item) => item.pull_request);
+  const merged = pulls.filter((item) => item.pull_request?.merged_at).length;
+  const closed = pulls.filter((item) => !item.pull_request?.merged_at && item.state === 'closed').length;
+  const issues = own.length - pulls.length;
+  return `Their pull requests: ${pulls.length} opened (${merged} merged, ${closed} closed without merging, ${pulls.length - merged - closed} open)${issues ? `; their issues: ${issues} opened` : ''}`;
+};
+
 const activityLines = (activity: GithubFound[], reviews: Map<string, GithubPullReviews>): string[] => {
   if (activity.length === 0) return [];
   const own = activity.filter((entry) => entry.involvement === 'own').map((entry) => entry.item);
@@ -376,7 +384,7 @@ const activityLines = (activity: GithubFound[], reviews: Map<string, GithubPullR
   const associations = [...new Set(own.map((item) => item.author_association).filter(Boolean))];
 
   return [
-    `Their pull requests and issues: ${own.length} opened, ${reviewed} reviewed, ${commented} commented on`,
+    `${ownCountsLine(own)}; pull requests and issues by other people: ${reviewed} reviewed, ${commented} commented on`,
     reviewCountLine(own, reviews),
     associations.length > 0 ? `Their association with it, as GitHub records it: ${associations.join(', ')}` : '',
     `Active on it: ${isoDate(new Date(dates[0]))} → ${isoDate(new Date(dates[dates.length - 1]))}`,
@@ -427,3 +435,25 @@ export const githubRepositoryToEvidence = (record: GithubRepositoryRecord): Evid
   at: latestDate(record) ?? new Date().toISOString(),
   url: record.repository?.html_url ?? null,
 });
+
+export const githubAccountToEvidence = (found: GithubFound[], login: string): EvidenceItem => {
+  const own = found.filter((entry) => entry.involvement === 'own').map((entry) => entry.item);
+  const repositories = new Set(
+    own.filter((item) => item.pull_request).map((item) => githubRepoName(item.repository_url)),
+  ).size;
+  return {
+    id: `account-${login}`,
+    provider: 'github',
+    kind: 'repository',
+    direction: 'authored',
+    title: `GithubAccount ${login}`,
+    body: `GithubAccount: ${login}\nTotals for the whole account, over the ${repositories} repositories they opened pull requests in:\n${ownCountsLine(own)}`,
+    participants: [login],
+    at:
+      own
+        .map((item) => item.created_at)
+        .sort()
+        .pop() ?? new Date().toISOString(),
+    url: null,
+  };
+};

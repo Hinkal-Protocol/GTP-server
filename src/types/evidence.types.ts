@@ -110,6 +110,7 @@ export interface RawEvidenceItem {
   sender?: SenderSignals;
   recipient?: SenderSignals;
   participantDomains?: ParticipantDomain[];
+  notAttended?: boolean;
   content: {
     subject?: string;
     body: string;
@@ -145,6 +146,7 @@ export interface GranolaSourceProfile {
   last_meeting: string | null;
   recorded_by_subject: number;
   shared_with_subject: number;
+  subject_not_in_meeting: number;
   other_people: number;
   other_people_on_personal_addresses: number;
   other_organisation_domains: number;

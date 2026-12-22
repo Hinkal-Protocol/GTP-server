@@ -9,6 +9,7 @@ import {
   GITHUB_GRAPHQL_PATH,
   GITHUB_OWNED_AFFILIATION,
   GITHUB_OWNED_REPOSITORIES_PATH,
+  githubAccountToEvidence,
   githubBusiestRepositories,
   githubCollaborations,
   type GithubCommit,
@@ -47,6 +48,7 @@ import {
   GRANOLA_MEETINGS_PER_CALL,
   type GranolaAccount,
   granolaConnectedEmail,
+  type GranolaMeetingNote,
   granolaNoteToEvidence,
   granolaToolResult,
   granolaTranscriptOf,
@@ -622,6 +624,12 @@ const slackProfile = ({ slack }: EvidenceStore): SourceProfile[] => {
   ];
 };
 
+// A workspace or folder share lets the account read notes of meetings its owner was never in.
+const isInMeeting = (meeting: GranolaMeetingNote, own: Set<string | null>): boolean =>
+  (!meeting.organizer && !meeting.participants.length) ||
+  own.has(meeting.organizer) ||
+  meeting.participants.some((participant) => own.has(participant.email));
+
 const granolaProfile = ({ gmail, granola }: EvidenceStore): SourceProfile[] => {
   if (!granola.touched) return [];
   const own = new Set([...gmail.mailboxes, granola.email].filter(Boolean));
@@ -642,6 +650,7 @@ const granolaProfile = ({ gmail, granola }: EvidenceStore): SourceProfile[] => {
       last_meeting: dates.length ? dates[dates.length - 1].slice(0, 10) : null,
       recorded_by_subject: recorded,
       shared_with_subject: meetings.length - recorded,
+      subject_not_in_meeting: meetings.filter((meeting) => !isInMeeting(meeting, own)).length,
       other_people: others.length,
       other_people_on_personal_addresses: domains.filter(isPersonalDomain).length,
       other_organisation_domains: new Set(domains.filter((domain) => !isPersonalDomain(domain))).size,
@@ -813,17 +822,19 @@ export const buildEvidence = async (store: EvidenceStore): Promise<ProvenEvidenc
       ),
     );
     evidence.push(...githubRepositoryRecords(github).map(githubRepositoryToEvidence));
+    if (github.login) evidence.push(githubAccountToEvidence(github.found, github.login));
   }
   if (slack.touched) {
     const kept = [...slack.items.values()].filter((item) => !predatesSubject(item, slack.firstOwnMs));
     const keptIds = new Set(kept.map((item) => item.id));
     evidence.push(...kept.map((item) => withSlackPerson(withThreadStart(item, store, keptIds), store)));
   }
+  const own = new Set([...mailboxes, granola.email].filter(Boolean));
   for (const meeting of granola.meetings.values()) {
-    evidence.push(...granolaNoteToEvidence(meeting, granola.email ?? '', granola.transcripts.get(meeting.id)));
+    const items = granolaNoteToEvidence(meeting, granola.email ?? '', granola.transcripts.get(meeting.id));
+    evidence.push(...(isInMeeting(meeting, own) ? items : items.map((item) => ({ ...item, notAttended: true }))));
   }
 
-  const own = new Set([...mailboxes, granola.email].filter(Boolean));
   for (const meeting of granola.meetings.values()) {
     for (const { name, email } of meeting.participants) if (own.has(email.toLowerCase())) addSelfName(store, name);
   }

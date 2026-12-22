@@ -1,7 +1,14 @@
 import { type QuestionPart, SHARPEN_KIND, type SharpenedQuestion } from '@gtp/shared';
 import { Gemini } from '@/API';
 import { Logger } from '@/functions/utils';
-import { GEMINI_MODEL, SHARPEN_ADDED_PATTERN, SHARPEN_MAX_TOKENS, SHARPEN_PROMPT } from '@/constants';
+import {
+  GEMINI_MODEL,
+  QUESTION_BREAK_PATTERN,
+  SHARPEN_ADDED_PATTERN,
+  SHARPEN_MAX_TOKENS,
+  SHARPEN_PROMPT,
+  SHARPEN_STRAY_MARKER,
+} from '@/constants';
 
 interface SharpenReply {
   kind?: unknown;
@@ -40,7 +47,9 @@ const partsOf = (suggestion: string): QuestionPart[] => {
     kept = match.index + match[0].length;
   }
   if (kept < suggestion.length) parts.push({ text: suggestion.slice(kept), added: false });
-  return parts;
+  return parts
+    .map((part) => ({ ...part, text: part.text.replace(SHARPEN_STRAY_MARKER, '') }))
+    .filter((part) => part.text);
 };
 
 const plain = (parts: QuestionPart[]): string => parts.map((part) => part.text).join('');
@@ -72,12 +81,13 @@ const fromReply = (question: string, reply: SharpenReply, withFiles: boolean): S
 
 export const sharpenQuestion = async (question: string, files: string[] = []): Promise<SharpenedQuestion> => {
   try {
+    const lines = question.replace(QUESTION_BREAK_PATTERN, '\n');
     const reply = await new Gemini().chat({
       model: GEMINI_MODEL,
       feature: 'sharpen',
       max_tokens: SHARPEN_MAX_TOKENS,
       system: SHARPEN_PROMPT,
-      content: files.length > 0 ? `FILES: ${files.join(', ')}\n\nQUESTION: ${question}` : question,
+      content: files.length > 0 ? `FILES: ${files.join(', ')}\n\nQUESTION: ${lines}` : lines,
       json: true,
     });
     if (!reply) return failed(question);

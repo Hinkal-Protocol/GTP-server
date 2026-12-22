@@ -315,6 +315,7 @@ export const CHAT_COPY = {
   exclusionsSees: 'Under each answer, {asker} sees',
   exclusionsNoteFailed: 'GTP couldn’t write the note for {asker}.',
   exclusionsUnclear: 'GTP can’t tell what to leave out. Name a topic, person or period, or clear the field.',
+  exclusionsEverything: 'That leaves out all your records, so GTP would have nothing to check. Narrow it, or clear the field.',
   sessionEnded:
     'Your session has ended. GTP no longer has access to your {accounts}, and your emails and files weren’t kept.',
   privacyNote: '{asker} won’t see your {data}.',
@@ -370,7 +371,7 @@ export const CHAT_COPY = {
   acceptFirst: 'Accept at least one question to connect accounts.',
   chooseEach: 'Choose Accept or Decline for each question.',
   connectOne: 'Connect at least one account.',
-  granolaPaidOnly: 'Paid plans only',
+  granolaFreeHistory: 'Free plan: last {days} days only',
   declineCount: 'Decline {count} questions',
   declineOne: 'Decline 1 question',
   askOwnLead: 'Need to verify someone? Ask them your own questions.',

@@ -178,7 +178,7 @@ const paygPart = (balance: UsageBalanceDocument, now: Date): UsagePaygPart | nul
     overdue: balance.paygSubscriptionId !== null && OVERDUE_SUBSCRIPTION_STATUSES.includes(balance.paygStatus),
     usable: paygUsable(balance) && remainingUsd(balance, now) > 0,
     limitUsd: balance.paygLimitUsd,
-    usedUsd: Math.round(balance.paygUsedUsd * CENTS_PER_USD) / CENTS_PER_USD,
+    usedUsd: balance.paygSubscriptionId ? Math.round(balance.paygUsedUsd * CENTS_PER_USD) / CENTS_PER_USD : 0,
     owedUsd: Math.ceil(Math.max(0, -includedLeftUsd(balance, now)) * PAYG_MARKUP * CENTS_PER_USD) / CENTS_PER_USD,
     checkReserveUsd: CHECK_RESERVE_USD * PAYG_MARKUP,
     resetsAt: balance.paygPeriodEnd?.toISOString() ?? null,

@@ -1,6 +1,7 @@
 import { BLOCKED_EMAILS_MAX } from '@gtp/shared';
-import { BLOCKED_EMAIL_ERRORS } from '@/constants';
+import { BLOCKED_EMAIL_ERRORS, BLOCKED_RECIPIENT } from '@/constants';
 import { hmacText } from '@/functions/crypto/encryption';
+import { undeliverableReason } from '@/functions/mail';
 import { AccountModel, BlockedEmailModel } from '@/models';
 import { declineOpenFrom } from '@/services/requests/hide-chat';
 import type { AccountDocument } from '@/types';
@@ -52,4 +53,14 @@ export const isBlockedBy = async (
     (await AccountModel.findOne({ email: normalized(subjectEmail) }, { googleSub: 1 }).lean())?.googleSub;
   if (!owner) return false;
   return Boolean(await BlockedEmailModel.exists(blockedEmailMatch(owner, requesterEmail)));
+};
+
+export const recipientRefusal = async (
+  email: string,
+  askerEmail: string | null,
+): Promise<{ reason: string | null; blocked: boolean }> => {
+  const undeliverable = await undeliverableReason(email);
+  if (undeliverable || !askerEmail) return { reason: undeliverable, blocked: false };
+  const blocked = await isBlockedBy(askerEmail, { subjectEmail: email });
+  return { reason: blocked ? BLOCKED_RECIPIENT(normalized(email)) : null, blocked };
 };

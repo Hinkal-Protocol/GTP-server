@@ -7,11 +7,14 @@ import { GeminiUsageModel, RequestModel } from '@/models';
 import { askerWording } from '@/services/requests/requests';
 import type { GeminiDetails, GeminiFeatureUsage, GeminiUsageTotals, GeminiUserUsage, QuestionRecord } from '@/types';
 
+type UsageGroup = { by: string; feature: string; questionId: string | null };
+
 type UsageRow = GeminiUsageTotals & {
-  _id: { by: string; feature: string; questionId: string | null };
-  details: GeminiDetails[];
+  _id: UsageGroup;
   createdAt: Date;
 };
+
+type DetailRow = { _id: UsageGroup & { key: string }; count: number };
 
 type QuestionInfo = Pick<QuestionRecord, 'questionId' | 'predicate' | 'connected'>;
 
@@ -47,12 +50,6 @@ const usdSum = (prices: readonly GeminiPrice[], tokens: unknown, rate: 'input' |
   },
 });
 
-const sumDetails = (all: GeminiDetails[]): GeminiDetails => {
-  const total: GeminiDetails = {};
-  for (const details of all) for (const [key, count] of Object.entries(details)) total[key] = (total[key] ?? 0) + count;
-  return total;
-};
-
 const byCost = (a: GeminiUsageTotals, b: GeminiUsageTotals) => b.usd - a.usd;
 
 // One row per user, feature and question, newest question first
@@ -69,13 +66,36 @@ const usageRows = (prices: readonly GeminiPrice[]) =>
         cachedUsd: usdSum(prices, '$tokens.cached', 'cached'),
         outputUsd: usdSum(prices, '$tokens.output', 'output'),
         thinkingUsd: usdSum(prices, '$tokens.thinking', 'output'),
-        details: { $push: { $ifNull: ['$details', {}] } },
         createdAt: { $min: '$createdAt' },
       },
     },
     { $set: { usd: { $add: ['$inputUsd', '$cachedUsd', '$outputUsd', '$thinkingUsd'] } } },
     { $sort: { createdAt: -1 } },
   ]).allowDiskUse(true);
+
+const groupKey = ({ by, feature, questionId }: UsageGroup) => `${by}\n${feature}\n${questionId}`;
+
+// Summed per key inside Mongo: pushing every call's details into $group runs past its memory limit
+const detailsByQuestion = async (): Promise<Map<string, GeminiDetails>> => {
+  const rows = await GeminiUsageModel.aggregate<DetailRow>([
+    { $match: { questionId: { $ne: null }, details: { $type: 'object' } } },
+    { $project: { by: 1, feature: 1, questionId: 1, details: { $objectToArray: '$details' } } },
+    { $unwind: '$details' },
+    {
+      $group: {
+        _id: { by: '$by', feature: '$feature', questionId: '$questionId', key: '$details.k' },
+        count: { $sum: '$details.v' },
+      },
+    },
+  ]).allowDiskUse(true);
+  const details = new Map<string, GeminiDetails>();
+  for (const { _id: group, count } of rows) {
+    const summed = details.get(groupKey(group)) ?? {};
+    summed[group.key] = count;
+    details.set(groupKey(group), summed);
+  }
+  return details;
+};
 
 // Answering calls count for the asker, so their questions sit on requests they made (indexed)
 const questionsFor = async (rows: UsageRow[]): Promise<Map<string, QuestionInfo>> => {
@@ -92,10 +112,14 @@ const questionsFor = async (rows: UsageRow[]): Promise<Map<string, QuestionInfo>
 };
 
 // Users, each with their features, each answering feature with one line per question
-const usersFrom = (rows: UsageRow[], questions: Map<string, QuestionInfo>): GeminiUserUsage[] => {
+const usersFrom = (
+  rows: UsageRow[],
+  questions: Map<string, QuestionInfo>,
+  details: Map<string, GeminiDetails>,
+): GeminiUserUsage[] => {
   const users = new Map<string, GeminiUserUsage>();
   const features = new Map<string, GeminiFeatureUsage>();
-  for (const { _id: group, details, createdAt, ...totals } of rows) {
+  for (const { _id: group, createdAt, ...totals } of rows) {
     let user = users.get(group.by);
     if (!user) users.set(group.by, (user = { by: group.by, ...noTotals(), features: [] }));
     const featureKey = `${group.by}\n${group.feature}`;
@@ -112,7 +136,7 @@ const usersFrom = (rows: UsageRow[], questions: Map<string, QuestionInfo>): Gemi
         questionId: group.questionId,
         question: question ? askerWording(question) : null,
         connected: question?.connected ?? [],
-        details: sumDetails(details),
+        details: details.get(groupKey(group)) ?? {},
         createdAt,
         ...totals,
       });
@@ -127,8 +151,8 @@ const usersFrom = (rows: UsageRow[], questions: Map<string, QuestionInfo>): Gemi
 // Everything the admin page shows, in one response
 export const listGeminiUsage = async (req: Request, res: Response) => {
   try {
-    const rows = await usageRows(pricesFor(req.query.pricesFrom));
-    const users = usersFrom(rows, await questionsFor(rows));
+    const [rows, details] = await Promise.all([usageRows(pricesFor(req.query.pricesFrom)), detailsByQuestion()]);
+    const users = usersFrom(rows, await questionsFor(rows), details);
     const total = noTotals();
     for (const user of users) addTotals(total, user);
     return res.status(HttpStatus.Ok).json({ users, total, prices: GEMINI_USD_PER_MILLION });

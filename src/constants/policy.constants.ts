@@ -8,6 +8,15 @@ export const SPAN_DECIMALS = 1;
 export const MAX_REASONS = 8;
 export const MAX_REASONS_IN_DEPTH = 16;
 export const FACT_CHECK_MAX_TOKENS = 32000;
+export const QUESTION_LANGUAGE_MAX_TOKENS = 200;
+export const LANGUAGE_NAME = /^[\p{L} ()-]{2,40}$/u;
+export const EXCLUSION_CHECK_MAX_TOKENS = 32000;
+export const ANSWER_LANGUAGE_MAX_TOKENS = 32000;
+// A question shorter than this, in letters, says too little about its script to second-guess the answer's.
+export const ANSWER_SCRIPT_MIN_QUESTION_LETTERS = 12;
+export const ANSWER_SCRIPT_MIN_SHARE = 0.1;
+export const ANSWER_FOREIGN_SCRIPT_MAX_SHARE = 0.2;
+export const ANSWER_QUESTION_SCRIPT_MIN_SHARE = 0.3;
 
 export const REASON_SOURCE_ALIASES: Record<string, string> = {
   email: 'gmail',

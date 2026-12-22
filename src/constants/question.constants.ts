@@ -10,7 +10,9 @@ import { MIN_CHARS_PER_TOKEN } from './gemini.constants';
 import { MILLISECONDS_PER_MINUTE } from './time.constants';
 
 export const SHARPEN_MAX_TOKENS = 400;
-export const SHARPEN_ADDED_PATTERN = /\[\[(.+?)\]\]/g;
+export const SHARPEN_ADDED_PATTERN = /\[\[(.*?)\]\]/g;
+export const SHARPEN_STRAY_MARKER = /\[\[|\]\]/g;
+export const QUESTION_BREAK_PATTERN = /(?<=[?？؟])\s+/g;
 
 export const FOLLOW_UP_IDEAS = 2;
 export const FOLLOW_UP_MAX_TOKENS = 300;

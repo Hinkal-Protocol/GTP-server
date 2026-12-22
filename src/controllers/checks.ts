@@ -183,7 +183,16 @@ export const noteExclusions = async (req: Request, res: Response) => {
     if (!text || text.length > CHECK_EXCLUSIONS_MAX_LENGTH) {
       return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.exclusionsInvalid });
     }
-    const { clear, note } = await exclusionsNoteFor(text, found.questions.map(askerWording), found.language);
+    const { clear, everything, note } = await exclusionsNoteFor(
+      text,
+      found.questions.map(askerWording),
+      found.language,
+    );
+    if (everything) {
+      return res
+        .status(HttpStatus.BadRequest)
+        .json({ error: REQUEST_ERRORS.exclusionsEverything, code: API_ERROR_CODES.exclusionsEverything });
+    }
     if (!clear) {
       return res
         .status(HttpStatus.BadRequest)

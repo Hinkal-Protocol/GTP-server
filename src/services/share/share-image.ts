@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { renderAsync } from '@resvg/resvg-js';
 import satori from 'satori';
-import { WEB_ORIGIN, withoutRefs } from '@gtp/shared';
+import { sentencesOf, WEB_ORIGIN, withoutRefs } from '@gtp/shared';
 import {
   SHARE_ASSETS_DIR,
   SHARE_IMAGE_HEIGHT,
@@ -140,7 +140,7 @@ const cardOf = ({ question, line }: ShareImageInput, { background, mark }: Share
     ),
   ]);
 
-const firstSentence = (text: string): string => text.match(/^.+?[.!?](?=\s|$)/s)?.[0] ?? text;
+const firstSentence = (text: string): string => (sentencesOf(text)[0] ?? text).trim();
 
 export const drawShareImage = async (question: QuestionRecord): Promise<Buffer> => {
   const line =

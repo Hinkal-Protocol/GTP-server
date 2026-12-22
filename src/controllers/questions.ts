@@ -20,6 +20,7 @@ import {
 } from '@/constants';
 import { chatFiles, fileIdsOf, Logger } from '@/functions/utils';
 import { sessionFromRequest } from '@/middlewares/requireSession';
+import { verifiedEmailFrom } from '@/services/auth/email-code';
 import { updateAskerProfile } from '@/services/questions/asker-profile';
 import { languageCode } from '@/services/chat-copy/chat-copy';
 import { chatTurns } from '@/services/questions/chat-turns';
@@ -108,7 +109,13 @@ export const understandChatMessage = async (req: Request, res: Response) => {
       return files.length + shared.length <= CHAT_FILES_MAX && bytes <= CHAT_FILES_MAX_BYTES ? shared : [];
     };
     const { understood, aboutAsker } = await understandMessage(
-      { message, history, files, askerProfile: session?.askerProfile ?? '' },
+      {
+        message,
+        history,
+        files,
+        askerProfile: session?.askerProfile ?? '',
+        askerEmail: session?.email ?? verifiedEmailFrom(req),
+      },
       loadShared,
     );
     // Saved after replying, off the response path.

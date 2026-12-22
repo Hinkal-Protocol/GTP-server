@@ -39,6 +39,7 @@ export interface EmailContent {
   closing?: string;
   cta?: EmailCta;
   note?: string;
+  warning?: string;
 }
 
 export interface RenderedEmail {

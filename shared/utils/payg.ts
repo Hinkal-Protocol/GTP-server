@@ -1,7 +1,7 @@
 import { PAYG_MAX_LIMIT_USD, PAYG_MIN_LIMIT_USD } from '../constants';
 import type { UsagePaygPart } from '../types';
 
-const usedOf = (payg: UsagePaygPart | null): number => (payg?.on ? payg.usedUsd : 0);
+const usedOf = (payg: UsagePaygPart | null): number => payg?.usedUsd ?? 0;
 
 // In debt, the limit must also leave room for one check, which needs strictly more than the reserve left
 const paygLeastLimit = (payg: UsagePaygPart | null): number => {

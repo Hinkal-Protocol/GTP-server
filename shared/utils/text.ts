@@ -2,8 +2,12 @@ import {
   CHAT_TITLE_MAX_LENGTH,
   EVIDENCE_MAX_TEXT,
   FILE_NAME_MAX_LENGTH,
+  SUMMARY_ALWAYS_JOIN_END,
+  SUMMARY_CONTINUATION,
   SUMMARY_REF,
+  SUMMARY_REF_BEFORE_STOP,
   SUMMARY_REF_GROUP,
+  SUMMARY_SUFFIX_END,
 } from '../constants';
 
 export const normalizeBody = (text: string, max = EVIDENCE_MAX_TEXT): string =>
@@ -61,7 +65,34 @@ export const singleRefs = (text: string): string =>
       .join(''),
   );
 
-export const withoutRefs = (text: string): string => singleRefs(text).replace(SUMMARY_REF, '');
+export const withoutRefs = (text: string): string =>
+  singleRefs(text).replace(SUMMARY_REF_BEFORE_STOP, '.$1').replace(SUMMARY_REF, '');
+
+const unclosed = (text: string): boolean =>
+  (text.match(/\(/g)?.length ?? 0) > (text.match(/\)/g)?.length ?? 0) ||
+  (text.match(/\[/g)?.length ?? 0) > (text.match(/\]/g)?.length ?? 0);
+
+// A company suffix can end a sentence, so it joins only when the next piece plainly carries on, as in "Inc. (" or "Inc. {1}.".
+const continues = (last: string, next: string): boolean =>
+  unclosed(last) ||
+  SUMMARY_ALWAYS_JOIN_END.test(last) ||
+  (SUMMARY_SUFFIX_END.test(last) && SUMMARY_CONTINUATION.test(next));
+
+export const sentencesOf = (text: string, language?: string): string[] => {
+  const segments =
+    typeof Intl.Segmenter === 'function'
+      ? [...new Intl.Segmenter(language || undefined, { granularity: 'sentence' }).segment(text)].map(
+          (part) => part.segment,
+        )
+      : [text];
+  return segments.reduce<string[]>((sentences, segment) => {
+    const last = sentences.at(-1);
+    if (last !== undefined && continues(last, segment)) {
+      sentences[sentences.length - 1] = last + segment;
+    } else sentences.push(segment);
+    return sentences;
+  }, []);
+};
 
 export const renumberRefs = (text: string, kept: (number | null)[]): string =>
   singleRefs(text).replace(SUMMARY_REF, (mark, ref: string) => {

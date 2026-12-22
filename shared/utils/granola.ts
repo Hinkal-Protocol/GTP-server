@@ -70,13 +70,13 @@ export const granolaToolResult = (body: string): GranolaToolResult | null => {
   return { text, isError: message.result.isError === true };
 };
 
-const participantOf = (line: string): GranolaParticipant | null => {
-  const email = line.match(/\(([^()\s]+@[^()\s]+)\)\s*$/)?.[1];
+const participantOf = (entry: string): GranolaParticipant | null => {
+  const email = entry.match(/\(([^()\s]+@[^()\s]+)\)\s*$/)?.[1];
   if (!email) return null;
   return {
-    name: line.slice(0, line.indexOf(' (')).trim(),
+    name: (entry.split(/\s\(|\sfrom\s/)[0].split(',').pop() ?? '').trim(),
     email: lower(email),
-    creator: line.includes('(note creator)'),
+    creator: entry.includes('(note creator)'),
   };
 };
 
@@ -91,8 +91,10 @@ const noteOf = ([, attributes, inner]: RegExpMatchArray): GranolaMeetingNote | n
     title: attrs.title || 'Untitled meeting',
     at,
     url: attrs.url || null,
+    organizer: attrs.organizer ? lower(attrs.organizer) : null,
+    // Granola lists participants on one line, "Name from Org (email), Name (email)".
     participants: people
-      .split('\n')
+      .split(/\n|(?<=\)),\s*/)
       .map(participantOf)
       .filter((participant): participant is GranolaParticipant => participant !== null),
     sections: [...inner.matchAll(SECTION)]

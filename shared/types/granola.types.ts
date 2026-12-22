@@ -16,6 +16,7 @@ export interface GranolaMeetingNote {
   title: string;
   at: string;
   url: string | null;
+  organizer: string | null;
   participants: GranolaParticipant[];
   sections: GranolaSection[];
 }

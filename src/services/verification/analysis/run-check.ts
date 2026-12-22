@@ -57,6 +57,7 @@ const runAnalysis = async (
     shows: question.document?.shows ?? '',
     depth: question.depth,
     exclusions: question.exclusions ?? '',
+    language: found.language ?? '',
     onStage,
   });
 

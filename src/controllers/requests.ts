@@ -53,7 +53,9 @@ import { chatFiles, fileIdsOf, Logger, nameFromEmail } from '@/functions/utils';
 import { requireSession, sessionFromRequest } from '@/middlewares/requireSession';
 import { RequestModel } from '@/models';
 import { verifiedEmailFrom } from '@/services/auth/email-code';
-import { blockEmail, blockRefusal, isBlockedBy } from '@/services/blocked-emails/blocked-emails';
+import { sessionAccountsOf } from '@/services/auth/google-auth';
+import { sessionEntriesFrom } from '@/services/auth/session-cookie';
+import { blockEmail, blockRefusal, isBlockedBy, recipientRefusal } from '@/services/blocked-emails/blocked-emails';
 import { chatTurns } from '@/services/questions/chat-turns';
 import { renameChatForAsker, renameChatForSubject } from '@/services/requests/chat-title';
 import { hideChatForAsker, hideChatForSubject, idleUnanswered } from '@/services/requests/hide-chat';
@@ -114,7 +116,7 @@ import {
   waitingContactCount,
   waitingInChat,
 } from '@/services/requests/requests';
-import type { QuestionRecord, RequestDocument, RequestFileDocument } from '@/types';
+import type { AccountDocument, QuestionRecord, RequestDocument, RequestFileDocument } from '@/types';
 import { compilePredicate } from '@/services/verification/predicate/compile-predicate';
 
 const questionRecordFrom = async (
@@ -364,7 +366,9 @@ export const createRequest = async (req: Request, res: Response) => {
         .json({ error: EMAIL_CODE_ERRORS.unverified, code: API_ERROR_CODES.emailUnverified });
     }
     if (await isBlockedBy(requesterEmail, { subjectEmail: body.subjectEmail })) {
-      return res.status(HttpStatus.Forbidden).json({ error: REQUEST_ERRORS.blocked });
+      return res
+        .status(HttpStatus.Forbidden)
+        .json({ error: REQUEST_ERRORS.blocked, code: API_ERROR_CODES.recipientBlocked });
     }
     const space = session ? await spaceOrRefuse(req, res, session) : PERSONAL_SPACE;
     if (!space) return undefined;
@@ -534,6 +538,17 @@ export const createRequests = async (req: Request, res: Response) => {
   }
 };
 
+const refuseNamingOwner = async (
+  req: Request,
+  res: Response,
+  canRead: (account: AccountDocument) => boolean | Promise<boolean>,
+) => {
+  const signedIn = (await sessionAccountsOf(sessionEntriesFrom(req))).filter(({ live }) => live);
+  const readable = await Promise.all(signedIn.map(({ account }) => canRead(account)));
+  const accountId = signedIn.find((_session, index) => readable[index])?.account.googleSub;
+  return res.status(HttpStatus.Forbidden).json({ error: ERROR_MESSAGES.addressedToSomeoneElse, accountId });
+};
+
 const sendRequestView = async (req: Request, res: Response, requestId: string, questionId: unknown) => {
   try {
     const found = await findRequest(requestId);
@@ -545,10 +560,13 @@ const sendRequestView = async (req: Request, res: Response, requestId: string, q
       (await askerSees(optionalSession, found));
 
     const shared = typeof questionId === 'string' ? findQuestion(found, questionId) : undefined;
-    const viewer = optionalSession?.email.toLowerCase();
-    const approved = Boolean(
-      viewer && shared?.shares?.some((share) => share.email === viewer && share.state === ANSWER_SHARE_STATE.approved),
-    );
+    const sharedWith = ({ email }: Pick<AccountDocument, 'email'>): boolean =>
+      Boolean(
+        shared?.shares?.some(
+          (share) => share.email === email.toLowerCase() && share.state === ANSWER_SHARE_STATE.approved,
+        ),
+      );
+    const approved = Boolean(optionalSession && sharedWith(optionalSession));
     if ((shared?.isPublic || approved || hasAccess) && shared?.artifact) {
       return res.status(HttpStatus.Ok).json({
         requestId: found.requestId,
@@ -570,7 +588,11 @@ const sendRequestView = async (req: Request, res: Response, requestId: string, q
     const subjectRole = isSubjectOf(session, found);
     const requesterRole = await isAskerOf(session, found);
     if (!subjectRole && !requesterRole) {
-      return res.status(HttpStatus.Forbidden).json({ error: ERROR_MESSAGES.addressedToSomeoneElse });
+      return await refuseNamingOwner(
+        req,
+        res,
+        (account) => isSubjectOf(account, found) || sharedWith(account) || isAskerOf(account, found),
+      );
     }
     const isSubject = subjectRole && !found.subjectHiddenAt;
     const isRequester = requesterRole && !found.askerHiddenAt;
@@ -784,7 +806,7 @@ export const getSentPosition = async (req: Request, res: Response) => {
     const found = await findRequest(req.params.requestId);
     if (!found) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
     if (!(await isAskerOf(session, found))) {
-      return res.status(HttpStatus.Forbidden).json({ error: ERROR_MESSAGES.addressedToSomeoneElse });
+      return await refuseNamingOwner(req, res, (account) => isAskerOf(account, found));
     }
     if (found.askerHiddenAt) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
     return res
@@ -804,7 +826,7 @@ export const getReceivedPosition = async (req: Request, res: Response) => {
     const found = await findRequest(req.params.requestId);
     if (!found) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
     if (!isSubjectOf(session, found)) {
-      return res.status(HttpStatus.Forbidden).json({ error: ERROR_MESSAGES.addressedToSomeoneElse });
+      return await refuseNamingOwner(req, res, (account) => isSubjectOf(account, found));
     }
     if (found.subjectHiddenAt) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
     return res.status(HttpStatus.Ok).json({ index: await receivedPosition(session, found) });
@@ -856,8 +878,9 @@ export const checkDeliverability = async (req: Request, res: Response) => {
   if (typeof email !== 'string' || !EMAIL_PATTERN.test(email.trim())) {
     return res.status(HttpStatus.BadRequest).json({ error: REQUEST_ERRORS.subjectEmailRequired });
   }
-  const undeliverable = await undeliverableReason(email);
-  return res.status(HttpStatus.Ok).json({ undeliverable } satisfies DeliverabilityResponse);
+  const session = await sessionFromRequest(req);
+  const { reason, blocked } = await recipientRefusal(email, session?.email ?? verifiedEmailFrom(req));
+  return res.status(HttpStatus.Ok).json({ undeliverable: reason, blocked } satisfies DeliverabilityResponse);
 };
 
 // The subject marks every question at once: a request cannot be checked while any question is unmarked.
@@ -982,7 +1005,9 @@ export const addQuestion = async (req: Request, res: Response) => {
     const refusal = await addRefusal(session, found);
     if (refusal) return res.status(HttpStatus.Forbidden).json({ error: refusal });
     if (await isBlockedBy(found.requesterEmail, found)) {
-      return res.status(HttpStatus.Forbidden).json({ error: REQUEST_ERRORS.blocked });
+      return res
+        .status(HttpStatus.Forbidden)
+        .json({ error: REQUEST_ERRORS.blocked, code: API_ERROR_CODES.recipientBlocked });
     }
     if (isTerminal(found)) return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.addClosed });
     if (found.questions.some(isResponded)) {

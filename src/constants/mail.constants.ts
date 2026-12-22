@@ -33,6 +33,7 @@ export const EMAIL_THEME = {
   outline: '#4a4855',
   button: '#ffffff',
   buttonInk: '#0b0b0d',
+  danger: '#e5806e',
   sans: "Barlow, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
   heading: "'Apfel Grotezk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
   mono: "'SF Mono', Menlo, Consolas, 'Courier New', monospace",

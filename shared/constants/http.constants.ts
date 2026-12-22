@@ -34,4 +34,6 @@ export const API_ERROR_CODES = {
   paygCardNeeded: 'payg_card_needed',
   paygUnpaid: 'payg_unpaid',
   exclusionsUnclear: 'exclusions_unclear',
+  exclusionsEverything: 'exclusions_everything',
+  recipientBlocked: 'recipient_blocked',
 } as const;

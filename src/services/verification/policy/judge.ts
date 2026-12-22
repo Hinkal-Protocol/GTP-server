@@ -3,9 +3,13 @@ import type { EvidenceEvent, JudgeContext, PersonCheck, PolicyResult, SenderProf
 import { excludedLine, isWithheldEvent, sanitizeText, withSubjectName } from './privacy';
 import { sourcesUsed } from './metrics';
 import {
+  ANSWER_LANGUAGE_MAX_TOKENS,
+  ANSWER_LANGUAGE_PROMPT,
   AUTOMATED_SENDER,
   DAYS_PER_YEAR,
   DIRECT_EVENT_LIMIT,
+  EXCLUSION_CHECK_MAX_TOKENS,
+  EXCLUSION_CHECK_PROMPT,
   FACT_CHECK_MAX_TOKENS,
   factCheckPrompt,
   GEMINI_MODEL,
@@ -13,6 +17,7 @@ import {
   JUDGE_MAX_TOKENS,
   JUDGE_TEMPERATURE,
   judgePrompt,
+  LANGUAGE_NAME,
   MAX_REASONS,
   MAX_REASONS_IN_DEPTH,
   MILLISECONDS_PER_DAY,
@@ -23,6 +28,8 @@ import {
   NOTES_PER_BATCH_MIN,
   NOTES_TOTAL_MAX,
   notesPrompt,
+  QUESTION_LANGUAGE_MAX_TOKENS,
+  QUESTION_LANGUAGE_PROMPT,
   REASON_SOURCE_ALIASES,
   REQUEST_ERRORS,
   SPAN_DECIMALS,
@@ -33,6 +40,8 @@ import { Gemini } from '@/API';
 import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import { citedSenders, senderViewOf } from '../evidence/senders';
 import { periodsCovering } from '../people/check-people';
+import { languageName } from '@/services/chat-copy/chat-copy';
+import { isInOtherScript } from './answer-language';
 
 const isOrganisationSender = (event: EvidenceEvent): boolean =>
   event.source !== 'gmail' || !event.sender?.personal_address;
@@ -163,10 +172,33 @@ const evidenceDates = (events: EvidenceEvent[]): string | null => {
   return `EVIDENCE_DATES: earliest ${earliest}, latest ${latest}${span} (all events, including stated start and end dates). This is the outer bound of the evidence, not the amount of any activity: time between roles is not counted.`;
 };
 
+const answerLanguage = async (
+  client: Gemini,
+  { subject, question }: Predicate,
+  context: JudgeContext,
+): Promise<string> => {
+  const chatLanguage = context.language ? languageName(context.language) : '';
+  try {
+    const text = await askModel(client, QUESTION_LANGUAGE_PROMPT, subject || question, QUESTION_LANGUAGE_MAX_TOKENS);
+    const { language } = jsonObject<{ language?: unknown }>(text);
+    const name = typeof language === 'string' ? language.trim() : '';
+    return LANGUAGE_NAME.test(name) ? name : chatLanguage;
+  } catch (error) {
+    Logger.warn(
+      `question language skipped: ${error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown')}`,
+    );
+    return chatLanguage;
+  }
+};
+
+const languageLine = (language: string): string =>
+  language ? `\n\nANSWER_LANGUAGE: write "summary", every "finding" and every "label" in ${language}.` : '';
+
 const questionBlock = (predicate: Predicate, context: JudgeContext, events: EvidenceEvent[] = []): string =>
   [
     `QUESTION (as asked): ${predicate.subject || predicate.question}`,
     `QUESTION (put to SUBJECT): ${predicate.question}`,
+    context.language && `LANGUAGE: ${languageName(context.language)}`,
     predicate.answerWith && `ANSWER_WITH (what SUBJECT agreed to share): ${predicate.answerWith}`,
     `TODAY: ${new Date().toISOString().slice(0, ISO_DATE_LENGTH)}`,
     context.subjectName && `SUBJECT_NAME: ${context.subjectName}`,
@@ -234,13 +266,19 @@ interface Draft {
 const hasSummary = (draft: Draft): boolean => typeof draft.summary === 'string' && Boolean(draft.summary.trim());
 
 // A failed check keeps the judge's draft: the answer is still evidence-based, only unchecked.
-const factCheck = async (client: Gemini, system: string, input: string, draft: Draft): Promise<Draft> => {
+const factCheck = async (
+  client: Gemini,
+  system: string,
+  input: string,
+  draft: Draft,
+  language: string,
+): Promise<Draft> => {
   if (!hasSummary(draft)) return draft;
   try {
     const text = await askModel(
       client,
       system,
-      `${input}\n\nDRAFT:\n${JSON.stringify({ summary: draft.summary, reasons: withIds(draft.reasons) })}`,
+      `${input}\n\nDRAFT:\n${JSON.stringify({ summary: draft.summary, reasons: withIds(draft.reasons) })}${languageLine(language)}`,
       FACT_CHECK_MAX_TOKENS,
     );
     const checked = jsonObject<Draft & { changes?: unknown }>(text);
@@ -250,6 +288,82 @@ const factCheck = async (client: Gemini, system: string, input: string, draft: D
   } catch (error) {
     if (isOutOfUsage(error)) throw error;
     Logger.warn(`fact check skipped: ${error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown')}`);
+    return draft;
+  }
+};
+
+// Unlike the fact check, this one never falls back to the unchecked draft: an answer that may hold what EXCLUDED covers
+// is never published.
+const exclusionCheck = async (client: Gemini, input: string, draft: Draft): Promise<Draft> => {
+  if (!hasSummary(draft)) return draft;
+  const text = await askModel(
+    client,
+    EXCLUSION_CHECK_PROMPT,
+    `${input}\n\nDRAFT:\n${JSON.stringify({ summary: draft.summary, reasons: withIds(draft.reasons) })}`,
+    EXCLUSION_CHECK_MAX_TOKENS,
+  );
+  const checked = jsonObject<Draft & { cuts?: unknown }>(text);
+  if (typeof checked.summary !== 'string' || !checked.summary.trim() || !Array.isArray(checked.reasons))
+    throw new Error(REQUEST_ERRORS.judgeUnavailable);
+  Logger.log(`[exclusion-check] ${Array.isArray(checked.cuts) ? checked.cuts.length : 0} cuts`);
+  return { summary: checked.summary, reasons: checked.reasons };
+};
+
+const draftText = (draft: Draft): string =>
+  [
+    draft.summary,
+    ...(Array.isArray(draft.reasons)
+      ? draft.reasons.flatMap((reason: { finding?: unknown; label?: unknown } | null) => [
+          reason?.finding,
+          reason?.label,
+        ])
+      : []),
+  ]
+    .filter((part): part is string => typeof part === 'string')
+    .join('\n');
+
+// A draft that cannot be put into the question's language is kept: the answer is still evidence-based.
+const inAnswerLanguage = async (
+  client: Gemini,
+  predicate: Predicate,
+  context: JudgeContext,
+  draft: Draft,
+  language: string,
+): Promise<Draft> => {
+  const asked = predicate.subject || predicate.question;
+  if (!hasSummary(draft) || !isInOtherScript(asked, draftText(draft))) return draft;
+  Logger.warn('[answer-language] answer is in another script than the question, rewriting it');
+  try {
+    const original = withIds(draft.reasons) as ({ id?: unknown; source?: unknown } | null)[];
+    const input = [
+      `QUESTION (as asked): ${asked}`,
+      context.language && `LANGUAGE: ${languageName(context.language)}`,
+      `DRAFT:\n${JSON.stringify({ summary: draft.summary, reasons: original })}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    const text = await askModel(
+      client,
+      ANSWER_LANGUAGE_PROMPT,
+      `${input}${languageLine(language)}`,
+      ANSWER_LANGUAGE_MAX_TOKENS,
+    );
+    const rewritten = jsonObject<Draft>(text);
+    if (!hasSummary(rewritten) || !Array.isArray(rewritten.reasons) || rewritten.reasons.length !== original.length)
+      return draft;
+    return {
+      summary: rewritten.summary,
+      reasons: rewritten.reasons.map((reason: Record<string, unknown> | null, index: number) => ({
+        ...reason,
+        id: original[index]?.id,
+        source: original[index]?.source,
+      })),
+    };
+  } catch (error) {
+    if (isOutOfUsage(error)) throw error;
+    Logger.warn(
+      `answer language rewrite skipped: ${error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown')}`,
+    );
     return draft;
   }
 };
@@ -299,27 +413,35 @@ export const judgeQuestion = async (
   try {
     const client = new Gemini();
     const shareable = events.filter((event) => !isWithheldEvent(event, context.depth));
-    const evidence = await evidenceBlock(client, shareable, predicate, context);
+    const [evidence, language] = await Promise.all([
+      evidenceBlock(client, shareable, predicate, context),
+      answerLanguage(client, predicate, context),
+    ]);
     const question = questionBlock(predicate, context, shareable);
+    // With no events, earlier answers in PRIOR are the only thing left to repeat, so it is left out.
+    const prior = shareable.length ? context.prior : '';
     const text = await askModel(
       client,
       judgePrompt(context.depth),
-      `${question}${context.prior ? `\n\nPRIOR (background only, not evidence):\n${context.prior}` : ''}\n\n${evidence}`,
+      `${question}${prior ? `\n\nPRIOR (background only, not evidence):\n${prior}` : ''}\n\n${evidence}${languageLine(language)}`,
       JUDGE_MAX_TOKENS,
     );
     const draft = jsonObject<Draft>(text);
     const peopleChecks = hasSummary(draft) ? await peopleChecksOf(draft.reasons, context) : '';
-    const checked = await factCheck(
+    const factChecked = await factCheck(
       client,
       factCheckPrompt(context.depth),
       `${question}\n\n${evidence}${peopleChecks}`,
       draft,
+      language,
     );
+    const checked = await inAnswerLanguage(client, predicate, context, factChecked, language);
+    const guarded = context.exclusions ? await exclusionCheck(client, `${question}\n\n${evidence}`, checked) : checked;
 
-    const { reasons, kept } = reasonsFrom(checked.reasons, shareable, context.depth, context.subjectName);
+    const { reasons, kept } = reasonsFrom(guarded.reasons, shareable, context.depth, context.subjectName);
     const summary =
-      typeof checked.summary === 'string'
-        ? sanitizeText(withSubjectName(renumberRefs(checked.summary.trim(), kept), context.subjectName), context.depth)
+      typeof guarded.summary === 'string'
+        ? sanitizeText(withSubjectName(renumberRefs(guarded.summary.trim(), kept), context.subjectName), context.depth)
         : '';
     if (!summary) throw new Error(REQUEST_ERRORS.judgeUnavailable);
 

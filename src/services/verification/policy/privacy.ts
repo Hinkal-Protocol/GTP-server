@@ -4,6 +4,7 @@ import {
   BRACKETED_CONTACT,
   CONFIDENTIAL_TOPIC,
   EMAIL_ADDRESS,
+  ISO_DATE_LENGTH,
   MIN_PHONE_DIGITS,
   PHONE_LIKE,
   SECRET_TOPIC,
@@ -22,7 +23,10 @@ export const isWithheldEvent = (event: EvidenceEvent, depth?: CheckDepth): boole
   return CONFIDENTIAL_TOPIC.test(text);
 };
 
-export const excludedLine = (exclusions = ''): string => (exclusions ? `EXCLUDED: ${JSON.stringify(exclusions)}` : '');
+export const excludedLine = (exclusions = ''): string =>
+  exclusions
+    ? `EXCLUDED: ${JSON.stringify(exclusions)}\nTODAY: ${new Date().toISOString().slice(0, ISO_DATE_LENGTH)}`
+    : '';
 
 const fallbackAt = (text: string, offset: number): string =>
   SENTENCE_START.test(text.slice(0, offset))

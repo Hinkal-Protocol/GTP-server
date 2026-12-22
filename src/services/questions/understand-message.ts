@@ -16,7 +16,6 @@ import {
   type UnderstoodQuestion,
 } from '@gtp/shared';
 import { Gemini } from '@/API';
-import { undeliverableReason } from '@/functions/mail';
 import { isReadableFile, Logger } from '@/functions/utils';
 import {
   EMAIL_ADDRESS,
@@ -33,6 +32,7 @@ import {
   UNDERSTAND_PROMPT,
 } from '@/constants';
 import { chatCopy, languageCode } from '@/services/chat-copy/chat-copy';
+import { recipientRefusal } from '../blocked-emails/blocked-emails';
 import { hasUsableFiles } from '../requests/request-files';
 import { askAboutFiles, readFilesForModel } from './file-content';
 import { sharpenQuestion } from './sharpen-question';
@@ -72,6 +72,7 @@ interface MessageContext {
   files: ChatFileInput[];
   shared?: ChatFileInput[];
   askerProfile: string;
+  askerEmail: string | null;
   repeats?: string[];
 }
 
@@ -230,9 +231,9 @@ const ideaFilesOf = (
 
 const attachedFilesOf =
   (attached: string[]) =>
-  (value: unknown): string[] => [
-    ...new Set((Array.isArray(value) ? value : []).map(text).filter((name) => attached.includes(name))),
-  ];
+    (value: unknown): string[] => [
+      ...new Set((Array.isArray(value) ? value : []).map(text).filter((name) => attached.includes(name))),
+    ];
 
 // The model names questions by their text; any it didn't take from the history is made up, so it's dropped.
 const chatAction = (value: unknown, { history }: MessageContext): ChatAction | null => {
@@ -271,15 +272,21 @@ const chatAction = (value: unknown, { history }: MessageContext): ChatAction | n
   }
 };
 
-// Only an address MESSAGE itself spells out counts, so a guess from HISTORY never picks who gets the questions.
+// Only an address MESSAGE spells out counts, and HISTORY's once MESSAGE picks people, so a guess never picks anyone.
 const recipientOf = (value: unknown, { message }: MessageContext): string => {
   const email = text(value).toLowerCase();
   return EMAIL_PATTERN.test(email) && message.toLowerCase().includes(email) ? email : '';
 };
 
-const recipientsOf = ({ recipient, others }: UnderstandReply, context: MessageContext): string[] => {
-  const named = [recipient, ...(Array.isArray(others) ? others : [])].map((value) => recipientOf(value, context));
-  return [...new Set(named.filter(Boolean))];
+const recipientsOf = ({ recipient, others, action }: UnderstandReply, context: MessageContext): string[] => {
+  const { kind, email } = (action ?? {}) as ActionReply;
+  const named = [email, recipient, ...(Array.isArray(others) ? others : [])];
+  const picksPeople = kind === CHAT_ACTION.subject || named.some((value) => recipientOf(value, context));
+  const earlier = [...context.history.slice(-1), ...context.history.filter(({ from }) => from === 'asker')];
+  const turns = [...(picksPeople ? earlier.map((turn) => turn.text) : []), context.message];
+  const message = turns.join('\n').toLowerCase();
+  const people = new Set(named.map((value) => recipientOf(value, { ...context, message })).filter(Boolean));
+  return [...people].sort((a, b) => message.lastIndexOf(a) - message.lastIndexOf(b));
 };
 
 const sharedFilesOf = (value: unknown, { history }: MessageContext): string[] => {
@@ -489,21 +496,34 @@ const replyTo = async (
 
 // aboutAsker stays server-side: it only tells the controller whether the message is worth saving to the asker's profile.
 // Several addresses send the same questions to each; "others" are the ones besides the person picked or named first.
-const withRecipient = async (understood: UnderstoodMessage, recipients: string[] = []): Promise<UnderstoodMessage> => {
+const withRecipient = async (
+  understood: UnderstoodMessage,
+  askerEmail: string | null,
+  recipients: string[] = [],
+): Promise<UnderstoodMessage> => {
   const picked =
     understood.intent === MESSAGE_INTENT.action && understood.action.kind === CHAT_ACTION.subject
       ? understood.action.email
       : '';
-  const [recipient = ''] = recipients;
-  const first = picked || recipient;
-  const everyone = [...new Set([first, ...recipients].filter(Boolean))];
-  const unreachable = (await Promise.all(everyone.map(undeliverableReason))).find(Boolean);
-  if (unreachable) return { intent: MESSAGE_INTENT.help, answer: unreachable };
-  const others = everyone.slice(1);
+  const [listed = ''] = recipients;
+  const named = [...new Set([...recipients, picked].filter(Boolean))];
+  const reasons = await Promise.all(named.map(async (email) => (await recipientRefusal(email, askerEmail)).reason));
+  const unreachable = [...new Set(reasons.filter(Boolean))].join(' ');
+  const [first = '', ...others] = named.filter((_, index) => !reasons[index]);
+  if (picked && !first) return { intent: MESSAGE_INTENT.help, answer: '', unreachable };
+  const explained =
+    understood.intent === MESSAGE_INTENT.help &&
+    named.some((email, index) => reasons[index] && understood.answer.includes(email.split('@')[1]));
+  const recipient = listed ? first : '';
+  const kept =
+    understood.intent === MESSAGE_INTENT.action && picked && picked !== first
+      ? { ...understood, action: { kind: CHAT_ACTION.subject, email: first } }
+      : understood;
   return {
-    ...understood,
+    ...kept,
     ...(recipient && { recipient }),
     ...(others.length > 0 && { others }),
+    ...(unreachable && !explained && { unreachable }),
   };
 };
 
@@ -514,7 +534,10 @@ export const understandMessage = async (
   if (context.files.length > 0) {
     const { understood, recipients, language } = await ideasFromFiles({ ...context, shared: await loadShared() });
     return {
-      understood: { ...(await withRecipient(understood, recipients)), ...(language && { language }) },
+      understood: {
+        ...(await withRecipient(understood, context.askerEmail, recipients)),
+        ...(language && { language }),
+      },
       aboutAsker: false,
     };
   }
@@ -527,7 +550,7 @@ export const understandMessage = async (
     if (fromFiles.understood.intent !== MESSAGE_INTENT.help) {
       return {
         understood: {
-          ...(await withRecipient(fromFiles.understood, fromFiles.recipients)),
+          ...(await withRecipient(fromFiles.understood, context.askerEmail, fromFiles.recipients)),
           ...(fromFiles.language && { language: fromFiles.language }),
         },
         aboutAsker: reply.aboutAsker === true,
@@ -538,7 +561,7 @@ export const understandMessage = async (
   const language = languageCode(reply.language);
   const understood = await replyTo(reply, context, language);
   return {
-    understood: { ...(await withRecipient(understood, recipients)), ...(language && { language }) },
+    understood: { ...(await withRecipient(understood, context.askerEmail, recipients)), ...(language && { language }) },
     aboutAsker: reply.aboutAsker === true,
   };
 };

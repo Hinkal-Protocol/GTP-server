@@ -20,4 +20,5 @@ export interface WorkItem {
   url: string | null;
   thread?: string;
   file?: EvidenceFile;
+  notAttended?: boolean;
 }

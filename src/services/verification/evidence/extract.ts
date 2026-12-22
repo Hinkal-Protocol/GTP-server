@@ -290,6 +290,7 @@ const extractFromItems = async (
     subject: i.content.subject,
     ...(i.sender && { sender: senderPayloadOf(i.sender) }),
     ...(i.participantDomains && { participant_domains: i.participantDomains }),
+    ...(i.notAttended && { subject_in_meeting: false }),
     body: i.content.body.slice(0, BODY_MAX_LENGTH),
   }));
 
@@ -321,6 +322,7 @@ const extractFromItems = async (
   return raw.flatMap((r, idx) => {
     const item = byId.get(String(r.item_id));
     if (!item) return [];
+    if (exclusions && r.excluded !== false) return [];
     const type = String(r.event_type) as EvidenceEvent['event_type'];
     if (!EVENT_TYPES.includes(type)) return [];
     const quote = r.quote ? String(r.quote) : null;
@@ -484,7 +486,7 @@ export const extractEvents = async (
 
     const events = dedupe(settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])));
 
-    if (events.length === 0 && items.length > 0) {
+    if (events.length === 0 && items.length > 0 && !exclusions) {
       Logger.warn(`extraction produced no events from ${worthReading.length} items; using heuristics`);
       return {
         events: fallbackEvents(items, subjectId, subjectNames),
@@ -495,7 +497,7 @@ export const extractEvents = async (
 
     return { events, usedFallback: failed.length > 0, itemsAnalyzed: items.length };
   } catch (error) {
-    if (isOutOfUsage(error)) throw error;
+    if (isOutOfUsage(error) || exclusions) throw error;
     Logger.warn('extraction failed, using heuristics');
     return { events: fallbackEvents(items, subjectId, subjectNames), usedFallback: true, itemsAnalyzed: items.length };
   }

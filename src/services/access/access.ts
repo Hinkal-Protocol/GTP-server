@@ -10,6 +10,7 @@ import { verifiedEmailFrom } from '../auth/email-code';
 import { sessionAccountsOf } from '../auth/google-auth';
 import { sessionEntriesFrom } from '../auth/session-cookie';
 import { hashInviteToken, newInviteToken } from '../requests/invite';
+import { hasOpenTeamInvite } from '../teams/invites';
 
 interface InviteUser {
   usedBy: string | null;
@@ -111,6 +112,7 @@ export const grantAccessOnSignIn = async (
   const granted =
     (await emailHasAccess(account.email)) ||
     (await signedInWithAccess(req)) ||
+    (await hasOpenTeamInvite(account.email)) ||
     (held !== null && (await consumeHeldInvite(held, { usedBy: account.googleSub, usedByEmail: account.email })));
   if (granted) account.accessGrantedAt = new Date();
   return granted;

@@ -19,5 +19,9 @@ export const defaultPaymentMethodOf = async (
   const customer = await stripe.customers.retrieve(customerId, {
     expand: ['invoice_settings.default_payment_method'],
   });
-  return customer.deleted ? null : methodOf(customer.invoice_settings.default_payment_method);
+  if (customer.deleted) return null;
+  const fallback = methodOf(customer.invoice_settings.default_payment_method);
+  if (fallback) return fallback;
+  const { data } = await stripe.customers.listPaymentMethods(customerId, { limit: 1 });
+  return data[0] ?? null;
 };

@@ -128,6 +128,9 @@ const buttonHtml = (cta: EmailCta): string =>
 const noteHtml = (note: string): string =>
   `<p style="margin:16px 0 0;font-family:${T.sans};font-size:15px;line-height:22px;color:${T.muted};">${escapeHtml(note)}</p>`;
 
+const warningHtml = (warning: string): string =>
+  `<p style="margin:16px 0 0;font-family:${T.sans};font-size:15px;line-height:22px;color:${T.danger};">${escapeHtml(warning)}</p>`;
+
 const socialHtml = ({ label, url, icon }: (typeof EMAIL_SOCIALS)[number], index: number): string =>
   `<td valign="middle" style="padding:0 0 0 ${index ? SOCIAL_GAP : 0}px;"><a href="${url}" target="_blank" style="text-decoration:none;"><img src="${icon}" width="${SOCIAL_ICON_SIZE}" height="${SOCIAL_ICON_SIZE}" alt="${label}" style="display:block;width:${SOCIAL_ICON_SIZE}px;height:${SOCIAL_ICON_SIZE}px;border:0;"></a></td>`;
 
@@ -167,6 +170,7 @@ const cardBodyHtml = (content: EmailContent): string =>
     content.closing ? paragraphHtml(content.closing, 20) : '',
     content.cta ? buttonHtml(content.cta) : '',
     content.note ? noteHtml(content.note) : '',
+    content.warning ? warningHtml(content.warning) : '',
     footerHtml(),
   ].join('');
 
@@ -228,6 +232,7 @@ const textFor = (content: EmailContent): string =>
     content.closing ?? '',
     content.cta ? `${content.cta.label}: ${content.cta.url}` : '',
     content.note ?? '',
+    content.warning ?? '',
     EMAIL_WORDMARK,
   ]
     .filter(Boolean)

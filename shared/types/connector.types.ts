@@ -21,6 +21,7 @@ export interface EvidenceItem {
   url: string | null;
   thread?: string;
   file?: EvidenceFile;
+  notAttended?: boolean;
 }
 
 export interface EvidenceFile {

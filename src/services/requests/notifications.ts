@@ -1,6 +1,6 @@
 import { QUESTION_DECISION } from '@gtp/shared';
-import { ASKER_EMAIL_SUBJECTS, ASKER_OUTCOME, REQUEST_INVITE_TTL_DAYS } from '@/constants';
-import { answerResultUrl, askComposeUrl, askedUrl, inviteUrl, pricingUrl } from '@/functions/http';
+import { ASKER_EMAIL_SUBJECTS, ASKER_OUTCOME, INVITE_LINK_WARNING, REQUEST_INVITE_TTL_DAYS } from '@/constants';
+import { answerResultUrl, answerUrl, askComposeUrl, askedUrl, inviteUrl, pricingUrl } from '@/functions/http';
 import { sendEmail } from '@/functions/mail';
 import { firstNameOf, Logger } from '@/functions/utils';
 import { accountPictureOf } from '@/services/auth/account-picture';
@@ -52,6 +52,7 @@ const firstAskContent = (found: RequestDocument, reader: string, sender: EmailPe
         `${first} asked you ${count} questions on GTP. You decide, one by one, whether to answer. For each one you answer, ${reader} gets only a short answer and what backs it up, never your emails, messages or files.`,
       ],
       cta: { label: `See ${first}’s questions`, url },
+      warning: INVITE_LINK_WARNING,
     };
   }
 
@@ -63,6 +64,7 @@ const firstAskContent = (found: RequestDocument, reader: string, sender: EmailPe
       `${first} asked you a question on GTP. You decide whether to answer. If you do, ${reader} gets only a short answer and what backs it up, never your emails, messages or files.`,
     ],
     cta: { label: `See ${first}’s question`, url },
+    warning: INVITE_LINK_WARNING,
   };
 };
 
@@ -79,6 +81,7 @@ const followUpContent = (found: RequestDocument, reader: string, sender: EmailPe
     ],
     cta: { label: several ? 'See the follow-ups' : 'See the follow-up', url },
     note: `The link works for ${REQUEST_INVITE_TTL_DAYS} days.`,
+    warning: INVITE_LINK_WARNING,
   };
 };
 
@@ -130,6 +133,7 @@ export const sendAddedQuestionEmail = async (found: RequestDocument, count = 1):
         paragraphs: [`${several ? 'They sit' : 'It sits'} with the questions ${first} sent you earlier.`],
         cta: { label: `See all of ${first}’s questions`, url: inviteUrl(token) },
         note: `Same deal: ${resultReaderOf(found, team)} sees only the answers.`,
+        warning: INVITE_LINK_WARNING,
       },
       found.requesterName,
     );
@@ -245,6 +249,7 @@ export const sendUsageBackEmail = async (found: RequestDocument): Promise<void> 
       ],
       box: [{ person: await askerPersonOf(found) }],
       cta: { label: 'Try again', url: inviteUrl(token) },
+      warning: INVITE_LINK_WARNING,
     });
   } catch (error) {
     Logger.error('usage back email failed:', error);
@@ -256,7 +261,6 @@ export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> 
 
   try {
     const reader = resultReaderOf(found, await teamNameOf(found));
-    const token = await issueInviteToken(found.requestId);
     const subject = several
       ? `Your answers are on their way to ${found.requesterName}`
       : `Your answer is on its way to ${found.requesterName}`;
@@ -269,7 +273,7 @@ export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> 
           : `GTP generated a verified answer and sent it to ${reader}. They see only the answer, never your emails.`,
       ],
       box: [{ person: await askerPersonOf(found) }],
-      cta: { label: 'See your answers', url: inviteUrl(token) },
+      cta: { label: 'See your answers', url: answerUrl(found.requestId) },
     });
   } catch (error) {
     Logger.error('check email finished failed:', error);
@@ -292,6 +296,7 @@ export const sendShareAskedEmail = async (found: RequestDocument, email: string)
       closing: 'They’d get the answer only. Never your emails or files.',
       cta: { label: 'Approve or decline', url: inviteUrl(token) },
       note: 'Do nothing and it stays private.',
+      warning: INVITE_LINK_WARNING,
     });
   } catch (error) {
     Logger.error('share asked email failed:', error);

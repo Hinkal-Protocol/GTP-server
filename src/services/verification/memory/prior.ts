@@ -57,6 +57,8 @@ const chooseRelated = async (question: string, earlier: QuestionRecord[]): Promi
 
 // Related questions are chosen once per question and their ids kept, so search, picking and judging all see the same memos.
 export const priorFor = async (found: FoundRequest, question: QuestionRecord): Promise<string> => {
+  // Earlier memos were written without this question's EXCLUDED, so they can hold what it covers.
+  if (question.exclusions) return '';
   try {
     const earlier = await earlierQuestions(found, question.questionId);
     let relatedIds = question.relatedQuestionIds;

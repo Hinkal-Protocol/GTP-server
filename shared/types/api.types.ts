@@ -119,7 +119,7 @@ export type UnderstoodMessage = (
   | { intent: typeof MESSAGE_INTENT.help; answer: string }
   | { intent: typeof MESSAGE_INTENT.action; action: ChatAction; answer: string; also?: UnderstoodQuestion }
   | { intent: typeof MESSAGE_INTENT.offTopic; answer?: string }
-) & { recipient?: string; others?: string[]; language?: string };
+) & { recipient?: string; others?: string[]; language?: string; unreachable?: string };
 
 // Questions are named by their exact text as HISTORY shows it, never by number.
 export type ChatAction =
@@ -225,6 +225,7 @@ export interface WaitingChatResponse {
 
 export interface DeliverabilityResponse {
   undeliverable: string | null;
+  blocked?: boolean;
 }
 
 // The latest activity on each side, so the client refetches its request lists only when something changed.

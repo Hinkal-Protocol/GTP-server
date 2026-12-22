@@ -21,6 +21,7 @@ export interface JudgeContext {
   shows?: string;
   depth?: CheckDepth;
   exclusions?: string;
+  language?: string;
   senders?: SenderList;
   checkPeople?: (people: SenderProfile[]) => Promise<Map<string, PersonCheck>>;
 }
