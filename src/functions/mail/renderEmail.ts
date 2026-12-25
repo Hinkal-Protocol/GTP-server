@@ -117,12 +117,12 @@ const quoteHtml = (text: string): string =>
 const buttonLinkHtml = ({ label, url }: EmailCta, color: string, padding: string): string =>
   `<a href="${escapeHtml(url)}" target="_blank" style="display:block;padding:${padding};font-family:${T.sans};font-size:16px;line-height:20px;font-weight:500;color:${color};text-decoration:none;text-align:center;border-radius:999px;">${escapeHtml(label)}</a>`;
 
-const buttonHtml = (cta: EmailCta, top = 28): string =>
+const buttonHtml = (cta: EmailCta): string =>
   fullTable(
     cta.quiet
       ? `<tr><td align="center" style="border:1px solid ${T.outline};border-radius:999px;">${buttonLinkHtml(cta, T.ink, '15px 20px')}</td></tr>`
       : `<tr><td align="center" bgcolor="${T.button}" style="background-color:${T.button};border-radius:999px;">${buttonLinkHtml(cta, T.buttonInk, '16px 20px')}</td></tr>`,
-    `margin:${top}px 0 0;`,
+    'margin:28px 0 0;',
   );
 
 const noteHtml = (note: string): string =>
@@ -169,7 +169,6 @@ const cardBodyHtml = (content: EmailContent): string =>
     (content.quotes ?? []).map(quoteHtml).join(''),
     content.closing ? paragraphHtml(content.closing, 20) : '',
     content.cta ? buttonHtml(content.cta) : '',
-    content.secondCta ? buttonHtml(content.secondCta, 12) : '',
     content.note ? noteHtml(content.note) : '',
     content.warning ? warningHtml(content.warning) : '',
     footerHtml(),
@@ -232,7 +231,6 @@ const textFor = (content: EmailContent): string =>
     ...(content.quotes ?? []).map((quote) => `“${quote}”`),
     content.closing ?? '',
     content.cta ? `${content.cta.label}: ${content.cta.url}` : '',
-    content.secondCta ? `${content.secondCta.label}: ${content.secondCta.url}` : '',
     content.note ?? '',
     content.warning ?? '',
     EMAIL_WORDMARK,

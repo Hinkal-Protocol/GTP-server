@@ -20,6 +20,7 @@ export interface EvidenceItem {
   at: string;
   url: string | null;
   thread?: string;
+  conversation?: string;
   file?: EvidenceFile;
   notAttended?: boolean;
 }

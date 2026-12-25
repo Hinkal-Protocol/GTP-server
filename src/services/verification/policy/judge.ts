@@ -34,10 +34,18 @@ import {
   REQUEST_ERRORS,
 } from '@/constants';
 import { CHECK_DEPTH, mapWithConcurrency, renumberRefs, singleRefs, SUMMARY_REF, valuesOrThrow } from '@gtp/shared';
-import { Logger, messageFrom } from '@/functions/utils';
+import { Logger, messageFrom, tallyOf } from '@/functions/utils';
 import { Gemini } from '@/API';
-import { isOutOfUsage } from '@/services/usage/gemini-usage';
-import { citedSenders, evidenceRolesOf, senderPayloadOf, workplacesOf } from '../evidence/senders';
+import { isOutOfUsage, scopedQuestionId } from '@/services/usage/gemini-usage';
+import {
+  citedPeople,
+  citedSenders,
+  evidenceRolesOf,
+  isUnknownPerson,
+  placeOf,
+  senderPayloadOf,
+  workplacesOf,
+} from '../evidence/senders';
 import { personRolesOf } from '../people/check-people';
 import { languageName } from '@/services/chat-copy/chat-copy';
 import { isInOtherScript } from './answer-language';
@@ -70,7 +78,8 @@ const eventDigest = (events: EvidenceEvent[]) =>
     organization: event.organization,
     counterparty: event.counterparty_id,
     counterparty_role: event.counterparty_role,
-    counterparty_organization: event.counterparty_organization ?? null,
+    counterparty_organization: event.organization_shown_by ? (event.counterparty_organization ?? null) : null,
+    ...(isUnknownPerson(event) && { workplace_shown: false }),
     direction: event.direction,
     start_date: event.start_date,
     end_date: event.end_date,
@@ -114,8 +123,17 @@ const sourceOf = (value: unknown, sources: EvidenceSourceId[]): EvidenceSourceId
   return sources.length === 1 ? sources[0] : null;
 };
 
-const plainLine = (value: unknown, depth?: CheckDepth, subjectName?: string): string =>
-  typeof value === 'string' ? sanitizeText(withSubjectName(value.replace(/\s+/g, ' ').trim(), subjectName), depth) : '';
+const reasonSourcesOf = (reasons: unknown, events: EvidenceEvent[]): string =>
+  tallyOf(
+    Array.isArray(reasons)
+      ? reasons.map((reason: { source?: unknown } | null) => sourceOf(reason?.source, sourcesUsed(events)) ?? 'unknown')
+      : [],
+  );
+
+const plainLine = (value: unknown, asked: string, depth?: CheckDepth, subjectName?: string): string =>
+  typeof value === 'string'
+    ? sanitizeText(withSubjectName(value.replace(/\s+/g, ' ').trim(), subjectName), depth, asked)
+    : '';
 
 const idOf = (value: unknown, index: number): number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : index + 1;
@@ -136,6 +154,7 @@ const reasonsFrom = (
   value: unknown,
   events: EvidenceEvent[],
   cited: Set<number>,
+  asked: string,
   depth?: CheckDepth,
   subjectName?: string,
 ): { reasons: ArtifactReason[]; kept: (number | null)[] } => {
@@ -146,8 +165,8 @@ const reasonsFrom = (
   const kept: (number | null)[] = [];
   offered.forEach(
     (reason: { id?: unknown; finding?: unknown; source?: unknown; label?: unknown } | null, index: number) => {
-      const label = plainLine(reason?.label, depth, subjectName);
-      const finding = plainLine(reason?.finding, depth, subjectName);
+      const label = plainLine(reason?.label, asked, depth, subjectName);
+      const finding = plainLine(reason?.finding, asked, depth, subjectName);
       const source = sourceOf(reason?.source, sources);
       const at = idOf(reason?.id, index) - 1;
       if (!finding || source === null || (reasons.length >= limit && !cited.has(at + 1))) {
@@ -270,6 +289,10 @@ const evidenceBlock = async (
 ): Promise<string> => {
   if (events.length <= DIRECT_EVENT_LIMIT) return `EVENTS:\n${JSON.stringify(eventDigest(events))}`;
   const notes = await condense(client, events, predicate, context);
+  const noteSources = (notes as ({ sources?: unknown } | null)[]).map((note) => ({
+    source: Array.isArray(note?.sources) ? (note.sources as unknown[])[0] : null,
+  }));
+  Logger.log(`[granola-debug] notes question=${scopedQuestionId()} notes=${reasonSourcesOf(noteSources, events)}`);
   return `NOTES (condensed from ${events.length} events):\n${JSON.stringify(notes)}`;
 };
 
@@ -396,7 +419,8 @@ const peopleChecksOf = async (reasons: unknown, events: EvidenceEvent[], context
   const senders: SenderList = context.senders ?? new Map();
   const stated = evidenceRolesOf(events, senders);
   const cited = citedSenders(reasons, senders);
-  const people = [...new Set([...cited.map(({ address }) => address), ...stated.keys()])];
+  const unknown = events.filter(isUnknownPerson).flatMap(({ counterparty_id: person }) => person ?? []);
+  const people = [...new Set([...citedPeople(reasons), ...stated.keys(), ...unknown])];
   if (!people.length) return '';
   const looked = await lookedUp(context, cited);
   const checks = people.map((person) => {
@@ -404,6 +428,8 @@ const peopleChecksOf = async (reasons: unknown, events: EvidenceEvent[], context
     return {
       person,
       ...(profile && senderPayloadOf(profile)),
+      ...placeOf(person, events),
+      lookup: looked.get(person)?.status ?? (profile ? 'not_checked' : 'no_email'),
       roles: personRolesOf(profile, stated.get(person) ?? [], looked.get(person), workplacesOf(person, events)),
     };
   });
@@ -443,16 +469,25 @@ export const judgeQuestion = async (
     const checked = await inAnswerLanguage(client, predicate, context, factChecked, language);
     const guarded = context.exclusions ? await exclusionCheck(client, `${question}\n\n${evidence}`, checked) : checked;
 
+    const asked = [predicate.subject, predicate.question].filter(Boolean).join('\n');
     const { reasons, kept } = reasonsFrom(
       guarded.reasons,
       shareable,
       citedIds(guarded.summary),
+      asked,
       context.depth,
       context.subjectName,
     );
+    Logger.log(
+      `[granola-debug] judge question=${scopedQuestionId()} events=${tallyOf(events.map((event) => event.source))} shareable=${tallyOf(shareable.map((event) => event.source))} granolaBearing=${tallyOf(shareable.filter((event) => event.source === 'granola').map((event) => event.bearing ?? 'context'))} condensed=${shareable.length > DIRECT_EVENT_LIMIT} draft=${reasonSourcesOf(draft.reasons, shareable)} factChecked=${reasonSourcesOf(factChecked.reasons, shareable)} exclusionChecked=${reasonSourcesOf(guarded.reasons, shareable)} final=${tallyOf(reasons.map((reason) => reason.source))}`,
+    );
     const summary =
       typeof guarded.summary === 'string'
-        ? sanitizeText(withSubjectName(renumberRefs(guarded.summary.trim(), kept), context.subjectName), context.depth)
+        ? sanitizeText(
+            withSubjectName(renumberRefs(guarded.summary.trim(), kept), context.subjectName),
+            context.depth,
+            asked,
+          )
         : '';
     if (!summary) throw new Error(REQUEST_ERRORS.judgeUnavailable);
 

@@ -4,7 +4,7 @@ import {
   EMAIL_PATTERN,
   HttpStatus,
   PAY_AS_YOU_GO,
-  paygLeastLimit,
+  paygDefaultLimit,
   paygLimitProblem,
   type PlanSwitchRequest,
   type PlanSwitchResult,
@@ -27,14 +27,19 @@ import { isCheckoutKind, isPaidPlan } from '@/services/billing/prices';
 import { stripe } from '@/services/billing/stripe';
 import { canSwitchPlan, claimPlanSwitch, planSwitchOf, releasePlanSwitch, switchPlan } from '@/services/billing/switch';
 import { canPay, listBillingTesters, setBillingTester } from '@/services/billing/testers';
+import { checkNeedRequests, openCheckNeedsOf } from '@/services/requests/invite';
 import { peekBalance } from '@/services/usage/balances';
 import { callerPayerOf } from '@/services/usage/payer';
-import { isTeamPayer, planUsable, teamIdOfPayer, usageSummaryOf } from '@/services/usage/spend';
+import { askedByFilter, isTeamPayer, planUsable, teamIdOfPayer, usageSummaryOf } from '@/services/usage/spend';
 
 export const getUsage = async (req: Request, res: Response) => {
   try {
-    const balance = await peekBalance(await callerPayerOf(req));
-    return res.status(HttpStatus.Ok).json(usageSummaryOf(balance, new Date()));
+    const payer = await callerPayerOf(req);
+    const { requestId } = req.query;
+    const [found] =
+      typeof requestId === 'string' ? await checkNeedRequests({ requestId, ...askedByFilter(payer) }) : [];
+    const needs = found ? openCheckNeedsOf(found) : [];
+    return res.status(HttpStatus.Ok).json(usageSummaryOf(await peekBalance(payer), new Date(), needs));
   } catch (error) {
     Logger.error('loading usage failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
@@ -55,7 +60,7 @@ const createPaygCheckout = async (req: Request, res: Response, email: string) =>
   const balance = await peekBalance(email);
   const { payg } = usageSummaryOf(balance, new Date());
   const asked = req.body?.limitUsd;
-  const limit = asked === undefined ? paygLeastLimit(payg) : paygLimitOf(asked);
+  const limit = asked === undefined ? paygDefaultLimit(payg) : paygLimitOf(asked);
   if (limit === null) return res.status(HttpStatus.BadRequest).json({ error: BILLING_ERRORS.paygLimit });
   if (balance.paygSubscriptionId) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.paygOn });
   const problem = paygLimitProblem(limit, payg);

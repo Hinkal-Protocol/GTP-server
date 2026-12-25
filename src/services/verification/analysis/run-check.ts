@@ -2,7 +2,7 @@ import type { HydratedDocument } from 'mongoose';
 import { CHECK_DEPTH, CHECK_HEARTBEAT_MS, CHECK_STAGE, REQUEST_STATUS } from '@gtp/shared';
 import { ASKER_OUTCOME, EVIDENCE_ERRORS, PROOF_ERRORS, REQUEST_ERRORS, USAGE_ERRORS, UTM_EVENT } from '@/constants';
 import { answerResultUrl } from '@/functions/http';
-import { Logger } from '@/functions/utils';
+import { Logger, tallyOf } from '@/functions/utils';
 import type { AnalyzeResponse, CheckStage, EvidenceSourceId, SealedEvidence } from '@gtp/shared';
 import { AccountModel, RequestModel } from '@/models';
 import type { QuestionRecord, RequestDocument } from '@/types';
@@ -50,6 +50,11 @@ const runAnalysis = async (
     questionId: question.questionId,
   });
   const evidence = await buildEvidence(store);
+  const { meetings, transcripts, freePlan } = store.granola;
+  const meetingItems = evidence.items.filter((item) => item.provider === 'granola');
+  Logger.log(
+    `[granola-debug] evidence question=${question.questionId} depth=${question.depth ?? CHECK_DEPTH.standard} meetings=${meetings.size} transcripts=${transcripts.size} freePlan=${freePlan} meetingItems=${meetingItems.length} recordedBySubject=${meetingItems.filter((item) => item.direction === 'authored').length} notAttended=${meetingItems.filter((item) => item.notAttended).length} subjectNames=${evidence.subjectNames.length} items=${tallyOf(evidence.items.map((item) => item.provider))} unread=${unread.join(',') || 'none'}`,
+  );
   const prior = await priorFor(found, question);
   const checker = await AccountModel.findOne({ googleSub }, { displayName: 1 });
 

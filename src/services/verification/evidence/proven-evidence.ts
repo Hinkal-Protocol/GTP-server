@@ -846,8 +846,9 @@ const attachmentItems = async ({ gmail }: EvidenceStore): Promise<EvidenceItem[]
 
 const withThreadStart = (item: EvidenceItem, { slack }: EvidenceStore, kept: Set<string>): EvidenceItem => {
   const parentKey = slack.parentOf.get(item.id);
-  // A parent that is itself evidence is read in the same batch already.
-  const parent = parentKey && !kept.has(parentKey) ? slack.texts.get(parentKey) : undefined;
+  // A parent that is itself evidence is read in the same batch already, except in a direct-message conversation, which is
+  // read by date and may be split between the two.
+  const parent = parentKey && (item.conversation || !kept.has(parentKey)) ? slack.texts.get(parentKey) : undefined;
   if (!parent || !slack.userId) return item;
   const named = parent.user ? slack.people.get(parent.user)?.name : null;
   const author =

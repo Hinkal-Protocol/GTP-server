@@ -68,6 +68,8 @@ export interface CheckChoice {
   paidBy: CheckPayer;
 }
 
+export type SavedCheckChoice = Pick<CheckChoice, 'depth' | 'exclusions'>;
+
 export interface ExclusionsNoteInput {
   exclusions: string;
   paidBy: CheckPayer;

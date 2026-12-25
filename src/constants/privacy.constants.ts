@@ -29,3 +29,4 @@ export const SECRETS: RegExp[] = [
 ];
 
 export const PHONE_LIKE = /\+?\d[\d\s().-]{7,}\d/g;
+export const DIGIT_RUN = /\d+/g;

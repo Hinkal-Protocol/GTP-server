@@ -115,6 +115,7 @@ export const understandChatMessage = async (req: Request, res: Response) => {
         files,
         askerProfile: session?.askerProfile ?? '',
         askerEmail: session?.email ?? verifiedEmailFrom(req),
+        drafted: typeof body.drafted === 'number' ? body.drafted : 0,
       },
       loadShared,
     );

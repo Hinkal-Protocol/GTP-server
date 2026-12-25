@@ -11,6 +11,7 @@ import type { ChatTurn } from './api.types';
 import type { VerificationArtifact } from './artifact.types';
 import type { CharacterLook } from './character.types';
 import type { MethodCard } from './policy.types';
+import type { SavedCheckChoice } from './proof.types';
 
 export type RequestStatus = (typeof REQUEST_STATUS)[keyof typeof REQUEST_STATUS];
 
@@ -68,6 +69,7 @@ export interface RequestQuestion {
   shares?: AnswerShare[];
   check?: CheckStatus | null;
   excludedOwn?: string;
+  savedChoice?: SavedCheckChoice;
   paidBy?: CheckPayer;
   addedAt: string | null;
   askedByEmail?: string;

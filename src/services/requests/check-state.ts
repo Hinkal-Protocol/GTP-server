@@ -56,6 +56,31 @@ export const checkChoiceFrom = (body: unknown): CheckChoice => {
   };
 };
 
+export const saveCheckChoice = async (
+  requestId: string,
+  questionIds: string[],
+  { depth, exclusions }: CheckChoice,
+): Promise<void> => {
+  await Promise.all(
+    questionIds.map((questionId) =>
+      RequestModel.updateOne(
+        {
+          requestId,
+          questions: trusted({ $elemMatch: { questionId, 'check.state': { $ne: CHECK_STATE.running } } }),
+        },
+        {
+          $set: {
+            'questions.$.depth': depth,
+            'questions.$.exclusions': exclusions,
+            'questions.$.exclusionsNote': '',
+            'questions.$.exclusionsOwnNote': '',
+          },
+        },
+      ),
+    ),
+  );
+};
+
 export const markCheckRunning = async (
   requestId: string,
   questionId: string,

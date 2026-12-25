@@ -19,6 +19,7 @@ import {
   type HideReceivedChatInput,
   HttpStatus,
   MAX_RECIPIENTS,
+  NON_GOOGLE_EMAIL_PATTERN,
   QUESTION_DECISION,
   QUESTION_MAX_LENGTH,
   type QuestionDecision,
@@ -377,6 +378,9 @@ export const createRequest = async (req: Request, res: Response) => {
     const requesterEmail = session?.email ?? (body.requesterEmail ?? '').trim().toLowerCase();
     if (!EMAIL_PATTERN.test(requesterEmail)) {
       return res.status(HttpStatus.BadRequest).json({ error: ASKER_ERRORS.requesterEmailRequired });
+    }
+    if (!session && NON_GOOGLE_EMAIL_PATTERN.test(requesterEmail)) {
+      return res.status(HttpStatus.BadRequest).json({ error: EMAIL_CODE_ERRORS.unsupportedEmail });
     }
     if (!session && verifiedEmailFrom(req) !== requesterEmail) {
       return res

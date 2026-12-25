@@ -49,6 +49,9 @@ export const isTeamPayer = (payer: string): boolean => payer.startsWith(TEAM_PAY
 
 export const teamIdOfPayer = (payer: string): string => payer.slice(TEAM_PAYER_PREFIX.length);
 
+export const askedByFilter = (payer: string): Record<string, unknown> =>
+  isTeamPayer(payer) ? { teamId: teamIdOfPayer(payer) } : { requesterEmail: payer.toLowerCase(), teamId: null };
+
 export const tokenTotal = ({ input, output, thinking }: GeminiTokenCounts): number => input + output + thinking;
 
 export const usdOf = (tokens: GeminiTokenCounts, at: Date): number => {
@@ -225,8 +228,13 @@ export const canStartScheduledPlan = (balance: UsageBalanceDocument, now: Date, 
   monthlyRoom(balance, now) <= needUsd &&
   scheduledPlanCovers(balance, now, needUsd);
 
-const canPayForCheck = (balance: UsageBalanceDocument, now: Date): boolean =>
-  canStartCheck(balance, now, [], false) || canStartScheduledPlan(balance, now, checkNeedUsd(balance, now, [], false));
+const canPayForCheck = (balance: UsageBalanceDocument, now: Date, needs: CheckNeed[]): boolean => {
+  const countHolds = needs.length > 0;
+  return (
+    canStartCheck(balance, now, needs, countHolds) ||
+    canStartScheduledPlan(balance, now, checkNeedUsd(balance, now, needs, countHolds))
+  );
+};
 
 const totalUsd = (balance: UsageBalanceDocument, now: Date): number => {
   if (isIpPayer(balance.payer)) return ANON_IP_USD_PER_DAY;
@@ -280,7 +288,7 @@ const paygPart = (balance: UsageBalanceDocument, now: Date): UsagePaygPart | nul
   };
 };
 
-export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date): UsageSummary => {
+export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date, needs: CheckNeed[] = []): UsageSummary => {
   const rooms = settledRooms(balance, now);
   const monthly = monthlyPart(balance, now, rooms);
   const gifted = giftedPart(balance, rooms);
@@ -298,6 +306,6 @@ export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date): UsageS
     cancelsAt: balance.cancelsAt?.toISOString() ?? null,
     endsOnCancel: balance.subscriptionId !== null && balance.status !== STRIPE_SUBSCRIPTION_STATUS.active,
     scheduledPlan: balance.scheduledPlan,
-    canPayForCheck: canPayForCheck(balance, now),
+    canPayForCheck: canPayForCheck(balance, now, needs),
   };
 };

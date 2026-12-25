@@ -84,12 +84,19 @@ export const checkNeedRequests = (filter: Record<string, unknown>): Promise<Need
     },
   ]);
 
-const isOpen = (question: QuestionRecord): boolean =>
+const isOpen = (question: Pick<NeedQuestion, 'decision' | 'artifact'>): boolean =>
   question.decision === QUESTION_DECISION.pending ||
   (question.decision === QUESTION_DECISION.accepted && !question.artifact);
 
+export const openCheckNeedsOf = ({ questions }: NeedRequest): CheckNeed[] => questions.filter(isOpen).map(checkNeedOf);
+
 export const plannedCheckNeedsOf = ({ questions }: WithQuestions, questionIds: string[]): CheckNeed[] =>
-  questions.filter((question) => questionIds.includes(question.questionId) && isOpen(question)).map(checkNeedOf);
+  questions
+    .filter(
+      ({ questionId, decision, artifact }) =>
+        questionIds.includes(questionId) && decision !== QUESTION_DECISION.cancelled && !artifact,
+    )
+    .map(checkNeedOf);
 
 export const hasOpenQuestions = (request: WithQuestions): boolean => request.questions.some(isOpen);
 

@@ -103,13 +103,15 @@ export const pickGmailMessages = (req: Request, res: Response) =>
   }));
 
 export const pickGranolaMeetings = (req: Request, res: Response) =>
-  evidenceSelection(req, res, granolaMeetingsOf, async (found, question, meetings) => ({
-    ids: await pickMeetings(
+  evidenceSelection(req, res, granolaMeetingsOf, async (found, question, meetings) => {
+    const ids = await pickMeetings(
       questionOf(question),
       meetings,
       askerOf(found, question),
       await priorFor(found, question),
       question.exclusions,
       question.depth,
-    ),
-  }));
+    );
+    Logger.log(`[granola-debug] pick question=${question.questionId} listed=${meetings.length} picked=${ids.length}`);
+    return { ids };
+  });

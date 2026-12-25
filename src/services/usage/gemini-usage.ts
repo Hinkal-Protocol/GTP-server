@@ -40,6 +40,8 @@ export const chargeAnswerer = (payer: string): void => {
   scope.answererPays = true;
 };
 
+export const scopedQuestionId = (): string => String(scopes.getStore()?.req.params.questionId ?? 'unknown');
+
 export const answererPays = (): boolean => Boolean(scopes.getStore()?.answererPays);
 
 export const scopedPayerOf = (req: Request): Promise<string> => {

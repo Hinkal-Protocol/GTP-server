@@ -223,6 +223,7 @@ export const slackMessageToEvidence = (
         : [label, teamName],
     at: new Date(seconds * 1000).toISOString(),
     url: null,
+    ...((conversation.is_im || conversation.is_mpim) && { conversation: `slack-${conversation.id}` }),
   };
 };
 

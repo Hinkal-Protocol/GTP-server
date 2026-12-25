@@ -1,4 +1,7 @@
 import {
+  DATE_SPAN_MIN_DAYS,
+  DATE_SPAN_MIN_MONTHS,
+  DATE_SPAN_MIN_SHARE,
   GITHUB_COMMIT_MESSAGE_MAX,
   GITHUB_COMMITS_PAGE_SIZE,
   GITHUB_MAX_REPOSITORIES,
@@ -9,10 +12,12 @@ import {
   GITHUB_PULL_DISCUSSION_TEXT_MAX,
   GITHUB_REPO_SAMPLE_TITLES,
   GITHUB_REPOS_API_URL,
+  GITHUB_REVIEW_DATES_LABEL,
   GITHUB_REVIEW_STATE_WORDS,
   GITHUB_REVIEW_TEXT_MAX,
   GITHUB_REVIEWS_PER_PULL,
   GITHUB_REVIEWS_QUERY,
+  GITHUB_WORK_DATES_LABEL,
 } from '../constants';
 import { isoDate, normalizeBody } from './text';
 import type {
@@ -297,6 +302,43 @@ export interface GithubRepositoryRecord {
 
 const commitDate = (commit: GithubCommit): string => commit.commit.author?.date ?? '';
 
+const monthNumber = (day: string): number => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
+
+const isSteady = (days: string[]): boolean => {
+  const months = new Set(days.map(monthNumber)).size;
+  const spanned = monthNumber(days[days.length - 1]) - monthNumber(days[0]) + 1;
+  return days.length >= DATE_SPAN_MIN_DAYS && months >= DATE_SPAN_MIN_MONTHS && months / spanned >= DATE_SPAN_MIN_SHARE;
+};
+
+const middleDay = (days: string[]): string => {
+  const middle = (Date.parse(days[0]) + Date.parse(days[days.length - 1])) / 2;
+  const distance = (day: string): number => Math.abs(Date.parse(day) - middle);
+  return days.slice(1, -1).reduce((best, day) => (distance(day) < distance(best) ? day : best));
+};
+
+const shownDates = (days: string[]): string => {
+  const [first] = days;
+  const last = days[days.length - 1];
+  if (days.length === 1) return first.slice(0, 7);
+  if (isSteady(days)) return `${first.slice(0, 7)} to ${last.slice(0, 7)}`;
+  return days.length > 3 ? [first, middleDay(days), last].join(', ') : days.join(', ');
+};
+
+const datesLine = (label: string, dates: string[]): string => {
+  const days = [...new Set(dates.filter(Boolean).map((date) => isoDate(new Date(date))))].sort();
+  return days.length ? `${label} ${shownDates(days)}` : '';
+};
+
+const repositoryDatesLines = (activity: GithubFound[], commits: GithubCommit[], createdAt?: string): string[] => {
+  const datesOf = (own: boolean): string[] =>
+    activity.filter((entry) => (entry.involvement === 'own') === own).map((entry) => entry.item.created_at);
+  const commitDates = commits.map(commitDate).filter((date) => !createdAt || Date.parse(date) >= Date.parse(createdAt));
+  return [
+    datesLine(GITHUB_WORK_DATES_LABEL, [...datesOf(true), ...commitDates]),
+    datesLine(GITHUB_REVIEW_DATES_LABEL, datesOf(false)),
+  ];
+};
+
 const commitLines = (commits: GithubCommit[], capped: boolean): string[] => {
   if (commits.length === 0) return [];
   const dates = commits.map(commitDate).filter(Boolean).sort();
@@ -408,6 +450,11 @@ const describeRepository = ({
     repository?.language ? `Primary language: ${repository.language}` : '',
     repository?.topics?.length ? `Topics: ${repository.topics.join(', ')}` : '',
     ...(owned || collaborator ? listedLines(repository, owned) : []),
+    ...repositoryDatesLines(
+      activity,
+      commits,
+      repository && 'created_at' in repository ? repository.created_at : undefined,
+    ),
     ...activityLines(activity, reviews),
     ...commitLines(commits, commitsCapped),
   ]
@@ -447,7 +494,10 @@ export const githubAccountToEvidence = (found: GithubFound[], login: string): Ev
     kind: 'repository',
     direction: 'authored',
     title: `GithubAccount ${login}`,
-    body: `GithubAccount: ${login}\nTotals for the whole account, over the ${repositories} repositories they opened pull requests in:\n${ownCountsLine(own)}`,
+    body: `GithubAccount: ${login}\nTotals for the whole account, over the ${repositories} repositories they opened pull requests in:\n${ownCountsLine(own)}\n${datesLine(
+      GITHUB_WORK_DATES_LABEL,
+      own.map((item) => item.created_at),
+    )}`,
     participants: [login],
     at:
       own

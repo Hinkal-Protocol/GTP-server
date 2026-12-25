@@ -29,6 +29,7 @@ export const EVENT_TYPES = [
 
 export const EVENT_BEARINGS = ['supports', 'contradicts', 'context'] as const;
 export const EVENT_ORIGINATORS = ['subject', 'person', 'system'] as const;
+export const TYPED_MESSAGE_SOURCES: EvidenceSourceId[] = ['gmail', 'slack'];
 export const QUOTE_MATCH_LENGTH = 40;
 export const QUOTE_MATCH_MIN_LENGTH = 8;
 export const NAME_TOKEN_MIN_LENGTH = 3;

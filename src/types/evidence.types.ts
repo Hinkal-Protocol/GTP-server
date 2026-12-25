@@ -123,6 +123,7 @@ export interface RawEvidenceItem {
   id: string;
   provenance: EvidenceProvenance;
   thread?: string;
+  conversation?: string;
   file?: EvidenceFile;
   sender?: SenderSignals;
   recipient?: SenderSignals;
@@ -185,6 +186,7 @@ export interface EvidenceEvent {
   counterparty_id: string | null;
   counterparty_role: string | null;
   counterparty_organization?: string | null;
+  organization_shown_by?: string | null;
   direction: 'inbound' | 'outbound';
   event_type: EvidenceEventType;
   topic: string | null;

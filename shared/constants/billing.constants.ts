@@ -6,6 +6,7 @@ export const PLAN_CHECKS = { personal: 6, pro: 24, team: 90 } as const;
 
 export const PAY_AS_YOU_GO = 'payg';
 export const PAYG_MIN_LIMIT_USD = 10;
+export const PAYG_DEFAULT_LIMIT_USD = 100;
 export const PAYG_MAX_LIMIT_USD = 10_000;
 export const PAYG_BILL_AT_USD = 10;
 export const PAYG_END_DELAY_MINUTES = 15;

@@ -1,4 +1,5 @@
 import {
+  CHECK_DEPTH,
   CHECK_PAYER,
   type InboxRequest,
   type RequestFileMeta,
@@ -57,6 +58,10 @@ export const requestQuestionView = (
       }))
     : undefined,
   check: asSubject ? checkStatusOf(question) : null,
+  ...(asSubject &&
+    !question.artifact && {
+      savedChoice: { depth: question.depth ?? CHECK_DEPTH.standard, exclusions: question.exclusions ?? '' },
+    }),
   ...(asSubject &&
     question.exclusionsOwnNote &&
     question.exclusionsNote === question.artifact?.disclosure.excluded && {

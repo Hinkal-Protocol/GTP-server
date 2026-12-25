@@ -5,6 +5,7 @@ import {
   beginCheck,
   getCheckPayer,
   keepCheckAlive,
+  logCheckEvents,
   noteExclusions,
   sealProofs,
   startCheck,
@@ -30,6 +31,7 @@ router.post(
   rejectCheckWithoutUsage,
   noteExclusions,
 );
+router.post('/requests/:requestId/check/logs', logCheckEvents);
 router.post('/requests/:requestId/questions/:questionId/check/abort', accountFromQuery, abortCheck);
 router.post('/requests/:requestId/questions/:questionId/check/alive', keepCheckAlive);
 router.post('/requests/:requestId/questions/:questionId/proofs', keepCheckPayer, sealProofs);

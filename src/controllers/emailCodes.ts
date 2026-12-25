@@ -6,6 +6,7 @@ import {
   type EmailCodeConfirmInput,
   type EmailCodeInput,
   HttpStatus,
+  NON_GOOGLE_EMAIL_PATTERN,
 } from '@gtp/shared';
 import { EMAIL_CODE_ERRORS, ERROR_MESSAGES, MILLISECONDS_PER_SECOND } from '@/constants';
 import { undeliverableReason } from '@/functions/mail';
@@ -32,6 +33,9 @@ export const sendEmailCode = async (req: Request, res: Response) => {
     const email = emailOf(req.body);
     if (!EMAIL_PATTERN.test(email)) {
       return res.status(HttpStatus.BadRequest).json({ error: EMAIL_CODE_ERRORS.badEmail });
+    }
+    if (NON_GOOGLE_EMAIL_PATTERN.test(email)) {
+      return res.status(HttpStatus.BadRequest).json({ error: EMAIL_CODE_ERRORS.unsupportedEmail });
     }
     if (emailCodeCapReached(req)) return rejectOverCap(res, EMAIL_CODE_ERRORS.tooMany);
     const unreachable = await undeliverableReason(email);

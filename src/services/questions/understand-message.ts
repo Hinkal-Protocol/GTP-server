@@ -78,6 +78,7 @@ interface MessageContext {
   askerProfile: string;
   askerEmail: string | null;
   repeats?: string[];
+  drafted?: number;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '');
@@ -517,10 +518,13 @@ const replyTo = async (
     const { kind, name } = (reply.action ?? {}) as ActionReply;
     if (kind === CHAT_ACTION.subject) {
       const first = text(name).split(/\s+/)[0];
-      const { emailNeeded, emailNeededNamed } = await copyIn(language);
+      const copy = await copyIn(language);
+      const one = context.drafted === 1;
+      const named = one ? copy.emailNeededNamedOne : copy.emailNeededNamedMany;
+      const unnamed = one ? copy.emailNeededOne : copy.emailNeededMany;
       return {
         intent: MESSAGE_INTENT.help,
-        answer: first ? fillCopy(emailNeededNamed, { name: first }) : emailNeeded,
+        answer: first ? fillCopy(named, { name: first }) : unnamed,
         asksEmail: true,
       };
     }

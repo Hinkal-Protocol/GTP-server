@@ -4,7 +4,7 @@ import { CHECK_STALE_MS, USAGE_NOTICE_EVERY_MS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
 import { peekBalance } from '@/services/usage/balances';
-import { canStartCheck, isTeamPayer, teamIdOfPayer } from '@/services/usage/spend';
+import { askedByFilter, canStartCheck } from '@/services/usage/spend';
 import type { RequestDocument } from '@/types';
 import { touched } from './activity';
 import { acceptedQuestions, checkNeedRequests, checkNeedsOf } from './invite';
@@ -55,11 +55,8 @@ export const noteUsageBack = async (payer: string): Promise<void> => {
     const now = new Date();
     const balance = await peekBalance(payer);
     if (!canStartCheck(balance, now)) return;
-    const asker = isTeamPayer(payer)
-      ? { teamId: teamIdOfPayer(payer) }
-      : { requesterEmail: payer.toLowerCase(), teamId: null };
     const blocked = await checkNeedRequests({
-      ...asker,
+      ...askedByFilter(payer),
       status: REQUEST_STATUS.accepted,
       checkBlockedAt: { $ne: null },
       checkUnblockedAt: null,

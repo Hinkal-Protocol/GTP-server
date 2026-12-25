@@ -25,3 +25,9 @@ const parses = (text: string): boolean => {
 
 export const isJsonReply = (text: string): boolean =>
   parses(text) || parses(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+
+export const tallyOf = (values: string[]): string =>
+  [...new Set(values)]
+    .sort()
+    .map((value) => `${value}:${values.filter((entry) => entry === value).length}`)
+    .join(',') || 'none';

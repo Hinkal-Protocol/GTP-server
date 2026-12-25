@@ -1,6 +1,6 @@
 import { QUESTION_DECISION } from '@gtp/shared';
 import { ASKER_EMAIL_SUBJECTS, ASKER_OUTCOME, INVITE_LINK_WARNING, REQUEST_INVITE_TTL_DAYS } from '@/constants';
-import { answerResultUrl, answerUrl, askComposeUrl, askedUrl, inviteUrl, pricingUrl } from '@/functions/http';
+import { answerResultUrl, answerUrl, askComposeUrl, askedUrl, inviteUrl } from '@/functions/http';
 import { sendEmail } from '@/functions/mail';
 import { firstNameOf, Logger } from '@/functions/utils';
 import { accountPictureOf } from '@/services/auth/account-picture';
@@ -211,35 +211,25 @@ export const sendAskerEmail = async (found: RequestDocument, outcome: AskerOutco
   }
 };
 
-const usageNoticeParagraphs = (rest: string, team: boolean): string[] =>
-  team
-    ? [
-        `Your team ran out of usage. Add more to get ${rest}.`,
-        'Turn on pay as you go for the team, or raise its limit, in Settings, Usage.',
-      ]
-    : [`You ran out of usage. Add more to get ${rest}.`];
-
-const usageBlockedContent = (first: string, portrait: EmailPerson, team: boolean, several: boolean): EmailContent => ({
-  preheader: `Add usage to get ${several ? 'them' : 'it'}.`,
-  portrait,
-  title: several ? `${first}’s answers are waiting` : `${first}’s answer is waiting`,
-  paragraphs: usageNoticeParagraphs(several ? 'your answers' : 'your answer', team),
-  cta: { label: 'Add usage', url: pricingUrl() },
-});
-
-const usagePartlyBlockedContent = (
+const usageBlockedContent = (
   first: string,
   portrait: EmailPerson,
   team: boolean,
+  several: boolean,
   requestId: string,
-): EmailContent => ({
-  preheader: 'Add usage to get the rest.',
-  portrait,
-  title: `Some of ${first}’s answers are ready`,
-  paragraphs: usageNoticeParagraphs('the rest', team),
-  cta: { label: 'Add usage', url: pricingUrl() },
-  secondCta: { label: 'Read the answers', url: askedUrl(requestId), quiet: true },
-});
+): EmailContent => {
+  const reason = `${team ? 'Your team' : 'You'} ran out of usage, your check could not be completed.`;
+  return {
+    preheader: reason,
+    portrait,
+    title: several ? `${first}’s answers are waiting` : `${first}’s answer is waiting`,
+    paragraphs: [
+      `${reason} Review and add more to get your ${several ? 'answers' : 'answer'}.`,
+      ...(team ? ['Turn on pay as you go for the team, or raise its limit, in Settings, Usage.'] : []),
+    ],
+    cta: { label: 'Review', url: askedUrl(requestId) },
+  };
+};
 
 export const sendUsageBlockedEmail = async (found: RequestDocument): Promise<void> => {
   try {
@@ -249,11 +239,8 @@ export const sendUsageBlockedEmail = async (found: RequestDocument): Promise<voi
     const name = await subjectNameOf(found);
     const first = firstNameOf(name);
     const portrait = await subjectPersonOf(found, name);
-    const team = Boolean(owner);
-    const accepted = acceptedQuestions(found);
-    const content = accepted.some((question) => question.artifact)
-      ? usagePartlyBlockedContent(first, portrait, team, found.requestId)
-      : usageBlockedContent(first, portrait, team, accepted.length > 1);
+    const several = acceptedQuestions(found).length > 1;
+    const content = usageBlockedContent(first, portrait, Boolean(owner), several, found.requestId);
     await sendEmail(to, content.title, content);
   } catch (error) {
     Logger.error('usage email failed:', error);

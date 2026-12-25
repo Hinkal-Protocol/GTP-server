@@ -31,6 +31,7 @@ const toRawItem = (item: WorkItem, subjectEmail: string, ownAddresses: Set<strin
   return {
     id: item.id,
     ...(item.thread && { thread: item.thread }),
+    ...(item.conversation && { conversation: item.conversation }),
     ...(item.file && { file: item.file }),
     ...(item.notAttended && { notAttended: true }),
     provenance: {

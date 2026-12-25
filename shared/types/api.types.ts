@@ -96,6 +96,7 @@ export interface UnderstandMessageInput {
   files?: ChatFileInput[];
   sharedFiles?: ChatFileInput[];
   sharedFileIds?: string[];
+  drafted?: number;
 }
 
 // recipient: the email the message names as who to send the questions to, whatever else it says; others: the rest

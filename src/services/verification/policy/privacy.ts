@@ -5,6 +5,7 @@ import {
   BRACKETED_CONTACT,
   BREACH,
   CONFIDENTIAL_TOPIC,
+  DIGIT_RUN,
   EMAIL_ADDRESS,
   ISO_DATE_LENGTH,
   MIN_PHONE_DIGITS,
@@ -42,7 +43,14 @@ const fallbackAt = (text: string, offset: number): string =>
 export const withSubjectName = (text: string, subjectName?: string): string =>
   text.replace(SUBJECT_PLACEHOLDER, (_placeholder: string, offset: number) => subjectName || fallbackAt(text, offset));
 
-const digitCount = (text: string): number => text.replace(/\D/g, '').length;
+const digitsOf = (text: string): string => text.replace(/\D/g, '');
+
+const askedNumbers = (asked: string): Set<string> =>
+  new Set(
+    [...(asked.match(PHONE_LIKE) ?? []), ...(asked.match(DIGIT_RUN) ?? [])]
+      .map(digitsOf)
+      .filter((digits) => digits.length >= MIN_PHONE_DIGITS),
+  );
 
 const withoutContacts = (text: string): string =>
   text
@@ -50,20 +58,25 @@ const withoutContacts = (text: string): string =>
     .replace(EMAIL_ADDRESS, (_address, domain: string) => `a ${domain.toLowerCase()} address`)
     .replace(WEB_LINK, 'a link');
 
-const holdsSecret = (sentence: string): boolean =>
+const holdsSecret = (sentence: string, asked: Set<string>): boolean =>
   SECRETS.some((pattern) => pattern.test(sentence)) ||
-  (sentence.match(PHONE_LIKE) ?? []).some((match) => digitCount(match) >= MIN_PHONE_DIGITS);
+  (sentence.replace(DIGIT_RUN, (run) => (asked.has(run) ? '' : run)).match(PHONE_LIKE) ?? []).some((match) => {
+    const digits = digitsOf(match);
+    return digits.length >= MIN_PHONE_DIGITS && !asked.has(digits);
+  });
 
 // The model is told never to write these; this is the safety net, and it never leaves a visible gap in the text.
-export const sanitizeText = (text: string, depth?: CheckDepth): string =>
-  (depth === CHECK_DEPTH.inDepth ? text : withoutContacts(text))
+export const sanitizeText = (text: string, depth?: CheckDepth, asked = ''): string => {
+  const numbers = askedNumbers(asked);
+  return (depth === CHECK_DEPTH.inDepth ? text : withoutContacts(text))
     .split(/\n+/)
     .map((paragraph) =>
       paragraph
         .split(/(?<=[.!?])\s+/)
-        .filter((sentence) => !holdsSecret(sentence))
+        .filter((sentence) => !holdsSecret(sentence, numbers))
         .join(' ')
         .trim(),
     )
     .filter(Boolean)
     .join('\n\n');
+};

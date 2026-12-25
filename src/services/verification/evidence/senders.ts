@@ -1,4 +1,4 @@
-import { slackParticipantTitle } from '@gtp/shared';
+import { SLACK_PERSON_PREFIX, slackParticipantTitle } from '@gtp/shared';
 import { addressOf } from '@/functions/utils';
 import {
   ATTACHMENT_ID_MARK,
@@ -229,13 +229,30 @@ export const withSenders = (events: EvidenceEvent[], list: SenderList): Evidence
     return profile ? { ...event, sender: senderViewOf(profile) } : event;
   });
 
-export const citedSenders = (reasons: unknown, list: SenderList): SenderProfile[] => {
+export const citedPeople = (reasons: unknown): string[] => {
   const people = (Array.isArray(reasons) ? reasons : []).flatMap((reason: { people?: unknown } | null) =>
     Array.isArray(reason?.people) ? reason.people : [],
   );
-  const addresses = new Set(people.filter((person): person is string => typeof person === 'string').map(addressOf));
-  return [...addresses].flatMap((address) => {
+  return [...new Set(people.filter((person): person is string => typeof person === 'string').map(addressOf))];
+};
+
+export const citedSenders = (reasons: unknown, list: SenderList): SenderProfile[] =>
+  citedPeople(reasons).flatMap((address) => {
     const profile = list.get(address);
     return profile ? [profile] : [];
   });
+
+export const isUnknownPerson = (event: EvidenceEvent): boolean =>
+  Boolean(event.counterparty_id?.startsWith(SLACK_PERSON_PREFIX)) &&
+  !(event.counterparty_organization && event.organization_shown_by);
+
+export const placeOf = (person: string, events: EvidenceEvent[]): { works_at: string[]; guesses: string[] } => {
+  const worksAt = new Set<string>();
+  const guesses = new Set<string>();
+  for (const event of events.filter(({ counterparty_id: id }) => id === person)) {
+    const { counterparty_role: title, counterparty_organization: organization, organization_shown_by: shownBy } = event;
+    if (organization && shownBy) worksAt.add(`${organization} (${shownBy})`);
+    else if (title || organization) guesses.add([title, organization].filter(Boolean).join(' at '));
+  }
+  return { works_at: [...worksAt], guesses: [...guesses] };
 };

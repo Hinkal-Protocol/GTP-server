@@ -19,6 +19,7 @@ export interface WorkItem {
   at: string;
   url: string | null;
   thread?: string;
+  conversation?: string;
   file?: EvidenceFile;
   notAttended?: boolean;
 }

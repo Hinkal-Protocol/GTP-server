@@ -38,7 +38,6 @@ export interface EmailContent {
   quotes?: string[];
   closing?: string;
   cta?: EmailCta;
-  secondCta?: EmailCta;
   note?: string;
   warning?: string;
 }
