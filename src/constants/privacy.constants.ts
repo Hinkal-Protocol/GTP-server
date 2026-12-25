@@ -1,5 +1,10 @@
 export const CONFIDENTIAL_TOPIC =
-  /\b(vulnerabilit(?:y|ies)|exploit(?:s|ed)?|breach(?:es|ed)?|security (?:issue|flaw|hole|bug|incident)s?|zero[- ]day|CVE-\d+|leak(?:ed)? (?:keys?|credentials?|secrets?)|private key|seed phrase)\b/i;
+  /\b(vulnerabilit(?:y|ies)|exploit(?:s|ed)?|security (?:issue|flaw|hole|bug|incident)s?|zero[- ]day|CVE-\d+|leak(?:ed)? (?:keys?|credentials?|secrets?)|private key|seed phrase)\b/i;
+
+export const BREACH = /\bbreach(?:es|ed)?\b/i;
+export const AGREEMENT = /\b(?:contract|agreement)s?\b/i;
+export const SECURITY_CONTEXT =
+  /\b(?:security|hack|attack|malware|phishing|password|encrypt|system|server|network|database|data|access)/i;
 
 export const SECRET_TOPIC =
   /\b(leak(?:ed)? (?:keys?|credentials?|secrets?)|private keys?|seed phrases?|recovery phrases?|mnemonics?|passwords?|api keys?|access tokens?)\b/i;

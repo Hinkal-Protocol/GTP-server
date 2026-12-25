@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Request, Response } from 'express';
 import {
+  type AbortCheckInput,
   ACCOUNT_NAMES,
   AccountId,
   type AnalyzeInput,
@@ -41,7 +42,7 @@ import {
 } from '@/services/requests/check-state';
 import { checkNeedOf, checkNeedsOf, isCommitted, isTerminal, plannedCheckNeedsOf } from '@/services/requests/invite';
 import { askerWording, findQuestion, findRequest, isSubjectOf } from '@/services/requests/requests';
-import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
+import { noteCheckBlockedForUsage, sendDueUsageNotice } from '@/services/requests/usage-notice';
 import { peekBalance } from '@/services/usage/balances';
 import {
   holdCheckUsage,
@@ -52,7 +53,7 @@ import {
   renewCheckHold,
 } from '@/services/usage/gemini-usage';
 import { askerPayerOf } from '@/services/usage/payer';
-import { canStartCheck } from '@/services/usage/spend';
+import { canStartCheck, canStartScheduledPlan, checkNeedUsd } from '@/services/usage/spend';
 import { describeAnalysisError, runCheck } from '@/services/verification/analysis/run-check';
 import { ingestProofs, newEvidenceStore } from '@/services/verification/evidence/proven-evidence';
 import { openSealed, sealEvidence } from '@/services/verification/evidence/sealed-evidence';
@@ -235,8 +236,11 @@ const canPay = async (
   payer: string | null,
   questionIds: string[] | null = null,
 ): Promise<boolean> => {
+  if (payer === null) return false;
   const needs = questionIds ? plannedCheckNeedsOf(found, questionIds) : checkNeedsOf(found);
-  return payer !== null && canStartCheck(await peekBalance(payer), new Date(), needs);
+  const balance = await peekBalance(payer);
+  const now = new Date();
+  return canStartCheck(balance, now, needs) || canStartScheduledPlan(balance, now, checkNeedUsd(balance, now, needs));
 };
 
 const plannedQuestionIds = (req: Request): string[] | null =>
@@ -287,7 +291,11 @@ export const abortCheck = async (req: Request, res: Response) => {
     const target = await checkTarget(req, res);
     if (!target) return undefined;
     const { found, question, runId } = target;
-    if (runId && (await abortProving(found.requestId, question.questionId, runId))) await releaseCheckHold();
+    const { cancelled } = (req.body ?? {}) as Partial<AbortCheckInput>;
+    if (runId && (await abortProving(found.requestId, question.questionId, runId, cancelled === true))) {
+      await releaseCheckHold();
+      await sendDueUsageNotice(found.requestId);
+    }
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch {
     Logger.error('aborting a check failed');
@@ -366,6 +374,7 @@ export const sealProofs = async (req: Request, res: Response) => {
       const message = describeAnalysisError(error);
       await markCheckFailed(found.requestId, question.questionId, message);
       await releaseCheckHold();
+      await sendDueUsageNotice(found.requestId);
       return res.status(HttpStatus.BadGateway).json({ error: message });
     }
   } catch {

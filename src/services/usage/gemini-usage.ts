@@ -5,10 +5,11 @@ import { OVERDRAFT_FEATURES, OVERDRAFT_MAX_USD, USAGE_ERRORS } from '@/constants
 import { CheckHoldError } from '@/errors';
 import { Logger } from '@/functions/utils';
 import { GeminiUsageModel } from '@/models';
+import { startScheduledPlan } from '@/services/billing/switch';
 import type { GeminiRequest, GeminiResponse } from '@/types';
 import { holdUsage, peekBalance, releaseHold, renewHold, spendUsage } from './balances';
 import { payerOf } from './payer';
-import { remainingUsd, tokenTotal, usdOf } from './spend';
+import { checkNeedUsd, remainingUsd, tokenTotal, usdOf } from './spend';
 
 interface CallerScope {
   req: Request;
@@ -74,6 +75,7 @@ export const recordGeminiUsage = async (
       details: request.details,
     });
     await spendUsage(by, usd, tokenTotal(tokens), questionId ? String(questionId) : null);
+    startScheduledPlan(by).catch((error: unknown) => Logger.error('Starting the next plan failed:', error));
   } catch (error) {
     Logger.error('Recording Gemini usage failed:', error);
   }
@@ -99,9 +101,11 @@ export const holdCheckUsage = async (usd: number): Promise<void> => {
   const scope = scopes.getStore();
   const questionId = checkIn(scope);
   if (!scope || !questionId) return;
-  if (!(await holdUsage(await payerIn(scope), questionId, usd))) {
-    throw new CheckHoldError(outOfUsageError(scope).message, usd);
-  }
+  const payer = await payerIn(scope);
+  if (await holdUsage(payer, questionId, usd)) return;
+  const needUsd = checkNeedUsd(await peekBalance(payer), new Date(), [{ questionId, usd }]);
+  if ((await startScheduledPlan(payer, needUsd)) && (await holdUsage(payer, questionId, usd))) return;
+  throw new CheckHoldError(outOfUsageError(scope).message, usd);
 };
 
 export const renewCheckHold = async (): Promise<void> => {

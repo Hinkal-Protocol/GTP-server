@@ -13,7 +13,10 @@ import {
   type GranolaMeetingNote,
   type SealedEvidence,
   type SlackConversation,
+  type SlackFile,
   type SlackPerson,
+  type SlackSearchedFile,
+  type SlackSharedFile,
 } from '@gtp/shared';
 import {
   EVIDENCE_SECRET,
@@ -22,7 +25,7 @@ import {
   PROOF_ERRORS,
   PROOF_MAX_AGE_MS,
 } from '@/constants';
-import type { EvidenceStore } from '@/types';
+import type { EvidenceStore, SlackDownload } from '@/types';
 
 const SEAL_PURPOSE = 'gtp-sealed-evidence';
 // Seals reach tens of MB; zlib's async form compresses off the event loop.
@@ -66,6 +69,10 @@ interface StoredEvidence {
     texts: Array<[string, { text: string; user?: string }]>;
     parentOf: Array<[string, string]>;
     people?: Array<[string, SlackPerson]>;
+    files?: Array<[string, SlackSharedFile]>;
+    fileInfos?: Array<[string, SlackFile]>;
+    searchedFiles?: Array<[string, SlackSearchedFile]>;
+    downloads?: SlackDownload[];
   };
   granola: {
     touched: boolean;
@@ -108,6 +115,10 @@ const toStored = ({ seen, selfNames, gmail, github, slack, granola }: EvidenceSt
     texts: [...slack.texts],
     parentOf: [...slack.parentOf],
     people: [...slack.people],
+    files: [...slack.files],
+    fileInfos: [...slack.fileInfos],
+    searchedFiles: [...slack.searchedFiles],
+    downloads: slack.downloads,
   },
   granola: {
     touched: granola.touched,
@@ -150,6 +161,10 @@ const fromStored = ({ seen, selfNames, gmail, github, slack, granola }: StoredEv
     texts: new Map(slack.texts),
     parentOf: new Map(slack.parentOf),
     people: new Map(slack.people ?? []),
+    files: new Map(slack.files ?? []),
+    fileInfos: new Map(slack.fileInfos ?? []),
+    searchedFiles: new Map(slack.searchedFiles ?? []),
+    downloads: slack.downloads ?? [],
   },
   granola: {
     touched: granola.touched,

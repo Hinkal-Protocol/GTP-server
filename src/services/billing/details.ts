@@ -1,6 +1,6 @@
 import type { BillingCard, BillingDetails, BillingInvoice } from '@gtp/shared';
 import type Stripe from 'stripe';
-import { BILLING_INVOICES_SHOWN, STRIPE_LIST_MAX } from '@/constants';
+import { STRIPE_AUTO_PAGING_MAX, STRIPE_LIST_MAX } from '@/constants';
 import { peekBalance } from '@/services/usage/balances';
 import { cardLockOf, defaultPaymentMethodOf, NO_CARD_LOCK } from './cards';
 import { paygPriceId, planOfPrice } from './prices';
@@ -28,6 +28,7 @@ const invoiceOf = async (invoice: Stripe.Invoice): Promise<BillingInvoice> => {
     payAsYouGo: priceId !== null && priceId === (await paygPriceId()),
     amount: invoice.amount_paid / 100,
     currency: invoice.currency,
+    url: invoice.hosted_invoice_url ?? null,
   };
 };
 
@@ -36,11 +37,11 @@ export const billingDetailsFor = async (email: string): Promise<BillingDetails> 
   if (!stripeCustomerId) return { card: null, ...NO_CARD_LOCK, invoices: [] };
   const [card, invoices] = await Promise.all([
     defaultPaymentMethodOf(stripeCustomerId, [subscriptionId, paygSubscriptionId]),
-    stripe.invoices.list({ customer: stripeCustomerId, status: 'paid', limit: STRIPE_LIST_MAX }),
+    stripe.invoices
+      .list({ customer: stripeCustomerId, status: 'paid', limit: STRIPE_LIST_MAX })
+      .autoPagingToArray({ limit: STRIPE_AUTO_PAGING_MAX }),
   ]);
-  const charged = invoices.data
-    .filter(({ amount_paid: amountPaid }) => amountPaid > 0)
-    .slice(0, BILLING_INVOICES_SHOWN);
+  const charged = invoices.filter(({ amount_paid: amountPaid }) => amountPaid > 0);
   const [lock, shown] = await Promise.all([
     card ? cardLockOf(stripeCustomerId) : NO_CARD_LOCK,
     Promise.all(charged.map(invoiceOf)),

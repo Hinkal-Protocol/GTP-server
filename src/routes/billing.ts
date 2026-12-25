@@ -3,12 +3,16 @@ import {
   createCheckout,
   deleteBillingCard,
   deletePayAsYouGo,
+  deletePlan,
   getBillingDetails,
   getBillingTesters,
   getCheckoutResult,
+  getPlanSwitch,
   getUsage,
   giveUsage,
   openPortal,
+  postPlanResume,
+  postPlanSwitch,
   putBillingTester,
   putPayAsYouGo,
 } from '@/controllers/billing';
@@ -21,8 +25,12 @@ router.get('/billing/usage', getUsage);
 router.post('/billing/checkout', rejectUnlessSignedIn, createCheckout);
 router.get('/billing/checkout/:sessionId', rejectUnlessSignedIn, getCheckoutResult);
 router.post('/billing/portal', rejectUnlessSignedIn, openPortal);
+router.get('/billing/switch', rejectUnlessSignedIn, getPlanSwitch);
+router.post('/billing/switch', rejectUnlessSignedIn, postPlanSwitch);
 router.get('/billing/details', rejectUnlessSignedIn, getBillingDetails);
 router.delete('/billing/card', rejectUnlessSignedIn, deleteBillingCard);
+router.delete('/billing/plan', rejectUnlessSignedIn, deletePlan);
+router.post('/billing/plan/resume', rejectUnlessSignedIn, postPlanResume);
 router.put('/billing/pay-as-you-go', rejectUnlessSignedIn, putPayAsYouGo);
 router.delete('/billing/pay-as-you-go', rejectUnlessSignedIn, deletePayAsYouGo);
 router.post('/admin/usage-gifts', rejectUnlessAdmin, giveUsage);

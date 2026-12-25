@@ -44,7 +44,7 @@ import { loadRoutes } from '@/loaders/routeLoader';
 import { attachAttestor } from '@/services/attestor';
 import { rejectForeignOrigin } from '@/middlewares/rejectForeignOrigin';
 import { rejectOverQuestionCap } from '@/middlewares/rateLimit';
-import { rejectUnlessSignedIn, rejectWithoutAccess } from '@/middlewares/requireSession';
+import { rejectUnlessSignedIn } from '@/middlewares/requireSession';
 import { rejectUnlessAdmin } from '@/middlewares/requireAdmin';
 import { rejectOversizedBlogImage } from '@/middlewares/rejectOversizedBlogImage';
 import { rejectOversizedPicture } from '@/middlewares/rejectOversizedPicture';
@@ -93,7 +93,6 @@ app.post(
 );
 app.post(
   `${BASE_URL.replace(/\/$/, '')}/questions/understand`,
-  rejectWithoutAccess,
   rejectOverQuestionCap,
   json({ limit: UNDERSTAND_BODY_LIMIT }),
 );
@@ -104,7 +103,6 @@ app.post(
     `${BASE_URL.replace(/\/$/, '')}/requests/:requestId/questions`,
     `${BASE_URL.replace(/\/$/, '')}/drafts/files`,
   ],
-  rejectWithoutAccess,
   json({ limit: REQUEST_FILES_BODY_LIMIT }),
 );
 app.post(
@@ -115,7 +113,7 @@ app.post(
 );
 app.put(
   [`${BASE_URL.replace(/\/$/, '')}/characters/picture`, `${BASE_URL.replace(/\/$/, '')}/teams/:teamId/picture`],
-  rejectWithoutAccess,
+  rejectUnlessSignedIn,
   raw({ type: PROFILE_PICTURE_TYPES, limit: PROFILE_PICTURE_MAX_BYTES }),
   rejectOversizedPicture,
 );

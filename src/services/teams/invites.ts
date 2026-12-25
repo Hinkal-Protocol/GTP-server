@@ -8,7 +8,6 @@ import {
   type TeamInviteInput,
   type TeamInviteOpened,
 } from '@gtp/shared';
-import type { HydratedDocument } from 'mongoose';
 import { trusted } from 'mongoose';
 import { profilePictureUrl } from '@/API';
 import {
@@ -19,6 +18,7 @@ import {
   TEAM_INVITES_PER_DAY,
   TEAM_RESEND_COOLDOWN_MS,
 } from '@/constants';
+import { undeliverableReason } from '@/functions/mail';
 import { TeamMemberModel } from '@/models';
 import { hashInviteToken, newInviteToken } from '@/services/requests/invite';
 import type { AccountDocument, CleanInvite, Inviter, TeamDocument, TeamMemberDocument } from '@/types';
@@ -72,6 +72,11 @@ export const inviteThrottle = async (teamId: string, count: number): Promise<str
 export const resendThrottle = (member: TeamMemberDocument): string | null =>
   member.invitedAt && Date.now() - member.invitedAt.getTime() < TEAM_RESEND_COOLDOWN_MS ? TEAM_ERRORS.resendSoon : null;
 
+export const undeliverableInvite = async (invites: CleanInvite[]): Promise<string | null> => {
+  const reasons = await Promise.all(invites.map(({ email }) => undeliverableReason(email)));
+  return reasons.find(Boolean) ?? null;
+};
+
 export const inviteRefusal = async (teamId: string, invites: CleanInvite[]): Promise<string | null> => {
   const emails = invites.map(({ email }) => email);
   const taken = await TeamMemberModel.find(
@@ -79,7 +84,11 @@ export const inviteRefusal = async (teamId: string, invites: CleanInvite[]): Pro
     { teamId: 1, email: 1, status: 1 },
   ).lean<TeamMemberDocument[]>();
   const here = taken.find((member) => member.teamId === teamId);
-  if (here) return TEAM_ERRORS.alreadyMember(here.email);
+  if (here) {
+    return here.status === TEAM_MEMBER_STATUS.invited
+      ? TEAM_ERRORS.alreadyInvited(here.email)
+      : TEAM_ERRORS.alreadyMember(here.email);
+  }
   const elsewhere = taken.find((member) => member.status === TEAM_MEMBER_STATUS.joined);
   return elsewhere ? TEAM_ERRORS.onAnotherTeam(elsewhere.email) : null;
 };
@@ -132,8 +141,6 @@ const openInvitesFor = (email: string, teamId?: string) =>
     invitedAt: trusted({ $gt: freshSince() }),
   }).lean<TeamMemberDocument[]>();
 
-export const hasOpenTeamInvite = async (email: string): Promise<boolean> => (await openInvitesFor(email)).length > 0;
-
 // A signed-in Google account proves the invited email as well as the emailed link does.
 export const pendingInvitesFor = async (account: AccountDocument): Promise<PendingTeamInvite[]> => {
   if (await TeamMemberModel.exists({ googleSub: account.googleSub, ...activeMember })) return [];
@@ -164,7 +171,7 @@ export const declineInvite = async (teamId: string, account: AccountDocument): P
 
 export const acceptInvite = async (
   teamId: string,
-  account: HydratedDocument<AccountDocument>,
+  account: AccountDocument,
 ): Promise<{ team: TeamDocument } | { error: string }> => {
   const [invite] = await openInvitesFor(account.email, teamId);
   return joinInvite(invite ?? null, account);
@@ -172,12 +179,12 @@ export const acceptInvite = async (
 
 export const joinTeam = async (
   token: string,
-  account: HydratedDocument<AccountDocument>,
+  account: AccountDocument,
 ): Promise<{ team: TeamDocument } | { error: string }> => joinInvite(token ? await openInviteOf(token) : null, account);
 
 const joinInvite = async (
   invite: TeamMemberDocument | null,
-  account: HydratedDocument<AccountDocument>,
+  account: AccountDocument,
 ): Promise<{ team: TeamDocument } | { error: string }> => {
   const team = invite ? await liveTeam(invite.teamId) : null;
   if (!invite || !team) return { error: TEAM_ERRORS.inviteInvalid };
@@ -201,9 +208,5 @@ const joinInvite = async (
   });
   if (!joined) return { error: TEAM_ERRORS.alreadyOnTeam };
   if (!joined.modifiedCount) return { error: TEAM_ERRORS.inviteInvalid };
-  if (!account.accessGrantedAt) {
-    account.accessGrantedAt = new Date();
-    await account.save();
-  }
   return { team };
 };

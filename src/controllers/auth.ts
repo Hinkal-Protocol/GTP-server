@@ -4,14 +4,12 @@ import {
   GOOGLE_NONCE_MAX_AGE_MS,
   GoogleSignInInput,
   HttpStatus,
-  INVITATION_REQUIRED,
   type SignedInAccount,
   type SignOutInput,
 } from '@gtp/shared';
-import { ACCESS_ERRORS, ERROR_MESSAGES, GOOGLE_NONCE_BYTES, GOOGLE_NONCE_COOKIE, UNKNOWN_ERROR } from '@/constants';
+import { ERROR_MESSAGES, GOOGLE_NONCE_BYTES, GOOGLE_NONCE_COOKIE, UNKNOWN_ERROR } from '@/constants';
 import { clearCookie, setCookie } from '@/functions/http';
 import { Logger, messageFrom } from '@/functions/utils';
-import { grantAccessOnSignIn, hasGuestAccess } from '@/services/access/access';
 import {
   accountForSignIn,
   endSessions,
@@ -31,14 +29,11 @@ import { attentionOf } from '@/services/requests/attention';
 import { sessionFromRequest } from '@/middlewares/requireSession';
 import type { AccountDocument } from '@/types';
 
-const userOf = (
-  session: Pick<AccountDocument, 'googleSub' | 'email' | 'displayName' | 'avatarUrl' | 'accessGrantedAt'>,
-) => ({
+const userOf = (session: Pick<AccountDocument, 'googleSub' | 'email' | 'displayName' | 'avatarUrl'>) => ({
   id: session.googleSub,
   email: session.email,
   displayName: session.displayName,
   avatarUrl: session.avatarUrl,
-  hasAccess: !INVITATION_REQUIRED || Boolean(session.accessGrantedAt),
 });
 
 export const issueGoogleNonce = (_req: Request, res: Response) => {
@@ -59,10 +54,6 @@ export const signInWithGoogle = async (req: Request, res: Response) => {
     if (!hasRoomFor(req, account.googleSub)) {
       return res.status(HttpStatus.BadRequest).json({ error: ERROR_MESSAGES.tooManyAccounts });
     }
-    const granted = await grantAccessOnSignIn(req, res, account);
-    if (INVITATION_REQUIRED && !granted) {
-      return res.status(HttpStatus.Forbidden).json({ error: ACCESS_ERRORS.notInvited, email: account.email });
-    }
     await account.save();
     addSession(req, res, account.googleSub);
     return res.status(HttpStatus.Ok).json({ user: userOf(account) });
@@ -75,9 +66,8 @@ export const signInWithGoogle = async (req: Request, res: Response) => {
 export const currentSession = async (req: Request, res: Response) => {
   try {
     const session = await sessionFromRequest(req);
-    const guestAccess = !session && (await hasGuestAccess(req));
     const expiredSessions = !session && sessionEntriesFrom(req).length > 0;
-    return res.status(HttpStatus.Ok).json({ user: session ? userOf(session) : null, guestAccess, expiredSessions });
+    return res.status(HttpStatus.Ok).json({ user: session ? userOf(session) : null, expiredSessions });
   } catch (error) {
     Logger.error('session lookup failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });

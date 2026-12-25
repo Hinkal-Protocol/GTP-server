@@ -2,6 +2,7 @@ import { slackParticipantTitle } from '@gtp/shared';
 import { addressOf } from '@/functions/utils';
 import {
   ATTACHMENT_ID_MARK,
+  ISO_MONTH_LENGTH,
   PERSONAL_EMAIL_DOMAINS,
   ROLE_TEXT_MAX,
   SECOND_LEVEL_SUFFIX,
@@ -18,11 +19,12 @@ import type {
   SenderView,
   StatedRole,
   WorkItem,
+  Workplaces,
 } from '@/types';
 
 export const domainOf = (address: string): string => address.slice(address.lastIndexOf('@') + 1).toLowerCase();
 
-const registrableDomainOf = (domain: string): string => {
+export const registrableDomainOf = (domain: string): string => {
   const labels = domain.split('.').filter(Boolean);
   return SECOND_LEVEL_SUFFIX.test(labels.slice(-2).join('.')) ? labels.slice(-3).join('.') : labels.slice(-2).join('.');
 };
@@ -60,6 +62,12 @@ const participantDomainsOf = (
   }));
 };
 
+const contactAddressesOf = (item: WorkItem, ownAddresses: Set<string>): string[] => {
+  if (item.provider !== 'google' && item.provider !== 'granola') return [];
+  const addresses = [...item.participants, ...(item.to ?? []), ...(item.cc ?? [])].map(addressOf);
+  return [...new Set(addresses)].filter((address) => address.includes('@') && !ownAddresses.has(address));
+};
+
 export const withSenderSignals = (
   raw: RawEvidenceItem[],
   items: WorkItem[],
@@ -72,23 +80,28 @@ export const withSenderSignals = (
       .map(registrableDomainOf),
   );
 
-  const signed = raw.map((entry, index) => {
+  const signalsOf = (address: string): SenderSignals => {
+    const domain = domainOf(address);
+    return {
+      address,
+      domain,
+      personal: isPersonalDomain(domain),
+      internal: ownDomains.has(registrableDomainOf(domain)),
+    };
+  };
+
+  const signed = raw.map((rawEntry, index) => {
     const item = items[index];
+    const contacts = contactAddressesOf(item, ownAddresses).map(signalsOf);
+    const entry = contacts.length ? { ...rawEntry, contacts } : rawEntry;
     if (item.provider === 'granola') {
       const participantDomains = participantDomainsOf(item, ownAddresses, ownDomains);
       return participantDomains.length ? { ...entry, participantDomains } : entry;
     }
     const address = counterpartAddressOf(item);
     if (!address || ownAddresses.has(address)) return entry;
-    const domain = domainOf(address);
     const slackTitle = item.provider === 'slack' ? slackParticipantTitle(item.participants[0]) : null;
-    const signals: SenderSignals = {
-      address,
-      domain,
-      personal: isPersonalDomain(domain),
-      internal: ownDomains.has(registrableDomainOf(domain)),
-      ...(slackTitle && { slackTitle }),
-    };
+    const signals: SenderSignals = { ...signalsOf(address), ...(slackTitle && { slackTitle }) };
     return item.direction === 'authored' ? { ...entry, recipient: signals } : { ...entry, sender: signals };
   });
 
@@ -106,11 +119,20 @@ const roleText = (value: string | null | undefined): string =>
 
 const addSeen = (list: SenderList, signals: SenderSignals, date: string, sent: number): void => {
   const known = list.get(signals.address);
+  const month = date.slice(0, ISO_MONTH_LENGTH);
   if (!known) {
-    list.set(signals.address, { ...signals, claims: [], mails: sent, firstSeen: date, lastSeen: date });
+    list.set(signals.address, {
+      ...signals,
+      claims: [],
+      mails: sent,
+      firstSeen: date,
+      lastSeen: date,
+      months: new Set([month]),
+    });
     return;
   }
   known.mails += sent;
+  known.months.add(month);
   known.slackTitle ??= signals.slackTitle;
   if (date < known.firstSeen) known.firstSeen = date;
   if (date > known.lastSeen) known.lastSeen = date;
@@ -118,9 +140,17 @@ const addSeen = (list: SenderList, signals: SenderSignals, date: string, sent: n
 
 export const senderListOf = (items: RawEvidenceItem[], events: EvidenceEvent[]): SenderList => {
   const list: SenderList = new Map();
-  for (const { sender, recipient, content } of items.filter((item) => !isAttachment(item.id))) {
+  const messages = items.filter((item) => !isAttachment(item.id));
+  for (const { sender, recipient, content } of messages) {
     if (sender) addSeen(list, sender, content.date, 1);
     if (recipient) addSeen(list, recipient, content.date, 0);
+  }
+  const wrote = new Set(list.keys());
+  for (const { contacts = [], content } of messages) {
+    for (const contact of contacts) {
+      if (wrote.has(contact.address)) list.get(contact.address)?.months.add(content.date.slice(0, ISO_MONTH_LENGTH));
+      else addSeen(list, contact, content.date, 0);
+    }
   }
   const claimed = new Set<string>();
   for (const event of events) {
@@ -150,6 +180,39 @@ const statedRolesOf = (claims: RoleClaim[]): StatedRole[] => {
   }
   return [...byTitle.values()].slice(-STATED_ROLES_MAX);
 };
+
+export const evidenceRolesOf = (events: EvidenceEvent[], list: SenderList): Map<string, StatedRole[]> => {
+  const claims = new Map<string, RoleClaim[]>();
+  const addClaim = (person: string, claim: RoleClaim): void => {
+    claims.set(person, [...(claims.get(person) ?? []), claim]);
+  };
+  for (const event of events) {
+    const title = roleText(event.counterparty_role);
+    if (title && event.counterparty_id) {
+      addClaim(event.counterparty_id, {
+        item: event.source_commitment,
+        title,
+        organization: roleText(event.counterparty_organization) || null,
+        date: event.timestamp,
+      });
+    }
+  }
+  const present = new Set(events.flatMap((event) => [event.counterparty_id, event.sender_address]));
+  for (const { address, slackTitle, firstSeen, lastSeen } of list.values()) {
+    const title = roleText(slackTitle);
+    if (title && present.has(address)) {
+      [firstSeen, lastSeen].forEach((date) => addClaim(address, { item: address, title, organization: null, date }));
+    }
+  }
+  return new Map([...claims].map(([person, stated]) => [person, statedRolesOf(stated)]));
+};
+
+export const workplacesOf = (person: string, events: EvidenceEvent[]): Workplaces => ({
+  companies: events
+    .filter((event) => event.counterparty_id === person || event.sender_address === person)
+    .flatMap((event) => [event.counterparty_organization ?? null, event.organization]),
+  subjectDomain: domainOf(events[0]?.subject_id ?? ''),
+});
 
 export const senderViewOf = (profile: SenderProfile): SenderView => ({
   ...senderPayloadOf(profile),

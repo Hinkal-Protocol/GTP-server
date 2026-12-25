@@ -4,6 +4,7 @@ import { ERROR_MESSAGES, REQUEST_ERRORS } from '@/constants';
 import { Logger, questionWithFile } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { findQuestion, findRequest } from '@/services/requests/requests';
+import { askerOf } from '@/services/requests/team-access';
 import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
 import { isAnswererOutOfUsage, isOutOfUsage, outOfUsageReply } from '@/services/usage/gemini-usage';
 import { priorFor } from '@/services/verification/memory/prior';
@@ -54,15 +55,13 @@ const questionOf = (question: QuestionRecord): string =>
     question.document?.shows,
   );
 
-const askerOf = (found: NonNullable<RequestDoc>) => ({ email: found.requesterEmail, name: found.requesterName });
-
 // The first search of a mailbox always includes mail with the person who asked.
 const askerQueries = (asker: { email: string }): string[] =>
   asker.email ? [`from:${asker.email} OR to:${asker.email}`] : [];
 
 export const gmailQueries = (req: Request, res: Response) =>
   evidenceSelection(req, res, gmailHeadersOf, async (found, question, headers) => {
-    const asker = askerOf(found);
+    const asker = askerOf(found, question);
     const prior = await priorFor(found, question);
     const queries = await searchQueriesFor(
       questionOf(question),
@@ -86,6 +85,7 @@ export const slackQueries = (req: Request, res: Response) =>
         await priorFor(found, question),
         question.exclusions,
         question.depth,
+        question.document?.files.map((file) => file.name) ?? [],
       ),
     }),
   );
@@ -95,7 +95,7 @@ export const pickGmailMessages = (req: Request, res: Response) =>
     ids: await pickRelevant(
       questionOf(question),
       headers,
-      askerOf(found),
+      askerOf(found, question),
       await priorFor(found, question),
       question.exclusions,
       question.depth,
@@ -107,7 +107,7 @@ export const pickGranolaMeetings = (req: Request, res: Response) =>
     ids: await pickMeetings(
       questionOf(question),
       meetings,
-      askerOf(found),
+      askerOf(found, question),
       await priorFor(found, question),
       question.exclusions,
       question.depth,

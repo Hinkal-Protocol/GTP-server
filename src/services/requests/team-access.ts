@@ -1,22 +1,40 @@
 import { isAdminRole, memberOf, teamFacesOf } from '@/services/teams/teams';
-import { REQUEST_ERRORS, TEAM_ERRORS } from '@/constants';
-import type { AccountDocument, RequestDocument } from '@/types';
+import { DEFAULT_REQUESTER_NAME, REQUEST_ERRORS } from '@/constants';
+import { nameFromEmail } from '@/functions/utils';
+import type { AccountDocument, QuestionRecord, RequestDocument } from '@/types';
 import { isAskerOf, isSubjectOf } from './requests';
 
 export type Person = Pick<AccountDocument, 'email' | 'googleSub'>;
 
-// In a team's shared chat, a waiting round stays with whoever asked it, so the answerer always sees who asked what.
-export const addRefusal = async (session: Person, found: RequestDocument): Promise<string | null> => {
-  if (!(await isAskerOf(session, found))) return REQUEST_ERRORS.notYourRequest;
-  return found.teamId && found.requesterEmail !== session.email.toLowerCase()
-    ? TEAM_ERRORS.waitingOnTeammate(found.requesterName)
-    : null;
+export const addRefusal = async (session: Person, found: RequestDocument): Promise<string | null> =>
+  (await isAskerOf(session, found)) ? null : REQUEST_ERRORS.notYourRequest;
+
+export const addedBy = (
+  session: Pick<AccountDocument, 'email' | 'displayName'>,
+  found: Pick<RequestDocument, 'requesterEmail'>,
+): { askedByEmail?: string; askedByName?: string } => {
+  const email = session.email.toLowerCase();
+  if (email === found.requesterEmail.toLowerCase()) return {};
+  return { askedByEmail: email, askedByName: session.displayName || nameFromEmail(email) || DEFAULT_REQUESTER_NAME };
 };
 
-export const mayManageRound = async (session: Person, found: RequestDocument): Promise<boolean> => {
+export const askerOf = (
+  found: Pick<RequestDocument, 'requesterEmail' | 'requesterName'>,
+  question: Pick<QuestionRecord, 'askedByEmail' | 'askedByName'>,
+) => ({
+  email: question.askedByEmail ?? found.requesterEmail,
+  name: question.askedByName ?? found.requesterName,
+});
+
+export const mayManageRound = async (
+  session: Person,
+  found: RequestDocument,
+  question: Pick<QuestionRecord, 'askedByEmail'>,
+): Promise<boolean> => {
   if (!found.teamId) return isAskerOf(session, found);
   const member = await memberOf(found.teamId, session.googleSub);
-  return member ? found.requesterEmail === session.email.toLowerCase() || isAdminRole(member.role) : false;
+  const asked = (question.askedByEmail ?? found.requesterEmail) === session.email.toLowerCase();
+  return member ? asked || isAdminRole(member.role) : false;
 };
 
 // Hiding removes the whole shared chat for everyone on the team, so only an admin can do it there.

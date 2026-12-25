@@ -1,5 +1,5 @@
 import type { AttestorReveal, Proof } from '@gtp/shared';
-import { ATTESTOR_ERRORS, MILLISECONDS_PER_SECOND } from '@/constants';
+import { ATTEST_BASE64_BODY_HOSTS, ATTESTOR_ERRORS, MILLISECONDS_PER_SECOND } from '@/constants';
 import { AttestorError } from '@/errors';
 import { signClaim } from './claim';
 import { verifyHandshake } from './handshake';
@@ -32,7 +32,7 @@ export const attest = ({ host, user, client, server }: Transcript, reveal: Attes
     requestBody: request.body,
     hiddenBytes: request.hiddenBytes,
     status: response.status,
-    responseBody: response.body,
+    responseBody: response.body.toString(ATTEST_BASE64_BODY_HOSTS.includes(host) ? 'base64' : 'utf8'),
     user,
     timestampS: Math.floor(Date.now() / MILLISECONDS_PER_SECOND),
   });

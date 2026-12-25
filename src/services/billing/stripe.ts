@@ -19,9 +19,15 @@ export const cancelSubscription = async (subscriptionId: string): Promise<void> 
   if (!ENDED_SUBSCRIPTIONS.includes(subscription.status)) await stripe.subscriptions.cancel(subscriptionId);
 };
 
+const releaseSchedule = async ({ schedule }: Stripe.Subscription): Promise<void> => {
+  if (!schedule) return;
+  await stripe.subscriptionSchedules.release(typeof schedule === 'string' ? schedule : schedule.id);
+};
+
 export const endSubscriptionAtPeriodEnd = async (subscriptionId: string): Promise<void> => {
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
   if (subscription.status === STRIPE_SUBSCRIPTION_STATUS.active) {
+    await releaseSchedule(subscription);
     await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
   } else if (!ENDED_SUBSCRIPTIONS.includes(subscription.status)) {
     await stripe.subscriptions.cancel(subscriptionId);

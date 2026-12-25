@@ -1,10 +1,19 @@
+import { SLACK_FILES_HOST, SLACK_FILES_ORIGIN_HOST } from '@gtp/shared';
 import { MILLISECONDS_PER_SECOND } from './time.constants';
 
 export const ATTESTOR_PATH = '/attest';
 export const TLS_PORT = 443;
 
 // Proven fetches may go only to GTP's four sources; the relay only carries Granola's token exchange.
-export const ATTEST_HOSTS = ['gmail.googleapis.com', 'api.github.com', 'slack.com', 'mcp.granola.ai'];
+export const ATTEST_HOSTS = [
+  'gmail.googleapis.com',
+  'api.github.com',
+  'slack.com',
+  SLACK_FILES_HOST,
+  SLACK_FILES_ORIGIN_HOST,
+  'mcp.granola.ai',
+];
+export const ATTEST_BASE64_BODY_HOSTS = [SLACK_FILES_HOST, SLACK_FILES_ORIGIN_HOST];
 export const RELAY_HOSTS = ['mcp-auth.granola.ai'];
 
 export const ATTESTOR_CONNECT_TIMEOUT_MS = 10 * MILLISECONDS_PER_SECOND;

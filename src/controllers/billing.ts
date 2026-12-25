@@ -6,6 +6,8 @@ import {
   PAY_AS_YOU_GO,
   paygLeastLimit,
   paygLimitProblem,
+  type PlanSwitchRequest,
+  type PlanSwitchResult,
   type PortalRequest,
 } from '@gtp/shared';
 import type { Request, Response } from 'express';
@@ -20,8 +22,10 @@ import { giftUsage } from '@/services/billing/grants';
 import { unpaidPaygBill } from '@/services/billing/invoices';
 import { ownsTeamPayer, type Payer, paygPayerOf, portalPayerOf, teamPayerFor } from '@/services/billing/payers';
 import { paygLimitOf, turnOffPayg, turnOnPayg } from '@/services/billing/payg';
+import { cancelPlan, resumePlan } from '@/services/billing/plan';
 import { isCheckoutKind, isPaidPlan } from '@/services/billing/prices';
 import { stripe } from '@/services/billing/stripe';
+import { canSwitchPlan, claimPlanSwitch, planSwitchOf, releasePlanSwitch, switchPlan } from '@/services/billing/switch';
 import { canPay, listBillingTesters, setBillingTester } from '@/services/billing/testers';
 import { peekBalance } from '@/services/usage/balances';
 import { callerPayerOf } from '@/services/usage/payer';
@@ -108,19 +112,73 @@ export const getCheckoutResult = async (req: Request, res: Response) => {
 export const openPortal = async (req: Request, res: Response) => {
   const session = await requireSession(req, res);
   if (!session) return undefined;
-  const { plan, team, card, fromSettings } = (req.body ?? {}) as Partial<PortalRequest>;
+  const { team, card, fromSettings } = (req.body ?? {}) as Partial<PortalRequest>;
   try {
     if (!(await canPay(session.email))) {
       return res.status(HttpStatus.Forbidden).json({ error: BILLING_ERRORS.testersOnly });
     }
     const chosen = await portalPayerOf(session, team === true);
     if ('error' in chosen) return res.status(HttpStatus.Forbidden).json({ error: chosen.error });
-    const switchTo = isPaidPlan(plan) && (plan === 'team') === (team === true) ? plan : null;
-    const url = await portalUrlFor(chosen.payer, switchTo, card === true, fromSettings === true);
+    const url = await portalUrlFor(chosen.payer, card === true, fromSettings === true);
     if (!url) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.noCustomer });
     return res.status(HttpStatus.Ok).json({ url });
   } catch (error) {
     Logger.error('opening the billing portal failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
+  }
+};
+
+const switchTargetOf = async (req: Request, res: Response, plan: unknown) => {
+  const session = await requireSession(req, res);
+  if (!session) return null;
+  if (!isPaidPlan(plan)) {
+    res.status(HttpStatus.BadRequest).json({ error: BILLING_ERRORS.unknownKind });
+    return null;
+  }
+  if (!canSwitchPlan(session.email, plan)) {
+    res.status(HttpStatus.BadRequest).json({ error: BILLING_ERRORS.teamPlanSwitch });
+    return null;
+  }
+  const balance = await peekBalance(session.email);
+  const found = planSwitchOf(balance, plan, new Date());
+  if ('error' in found) {
+    res.status(HttpStatus.Conflict).json({ error: found.error });
+    return null;
+  }
+  return { payer: session.email, plan, quote: found.quote };
+};
+
+export const getPlanSwitch = async (req: Request, res: Response) => {
+  try {
+    const target = await switchTargetOf(req, res, req.query.plan);
+    if (!target) return undefined;
+    return res.status(HttpStatus.Ok).json(target.quote);
+  } catch (error) {
+    Logger.error('quoting a plan switch failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
+  }
+};
+
+export const postPlanSwitch = async (req: Request, res: Response) => {
+  try {
+    const { plan, chargeUsd } = (req.body ?? {}) as Partial<PlanSwitchRequest>;
+    const target = await switchTargetOf(req, res, plan);
+    if (!target) return undefined;
+    if (!(await canPay(target.payer))) {
+      return res.status(HttpStatus.Forbidden).json({ error: BILLING_ERRORS.testersOnly });
+    }
+    const claim = await claimPlanSwitch(target.payer);
+    if (!claim) return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.switchInProgress });
+    try {
+      const confirmedUsd = typeof chargeUsd === 'number' ? chargeUsd : 0;
+      const moved = await switchPlan(target.payer, target.plan, confirmedUsd);
+      if ('error' in moved) return res.status(HttpStatus.Conflict).json({ error: moved.error, code: moved.code });
+      return res.status(HttpStatus.Ok).json({ payUrl: moved.payUrl } satisfies PlanSwitchResult);
+    } finally {
+      await releasePlanSwitch(target.payer, claim);
+    }
+  } catch (error) {
+    Logger.error('switching plans failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
   }
 };
@@ -148,6 +206,41 @@ export const deleteBillingCard = async (req: Request, res: Response) => {
     return res.status(HttpStatus.Ok).json(await billingDetailsFor(session.email));
   } catch (error) {
     Logger.error('removing the card failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
+  }
+};
+
+export const deletePlan = async (req: Request, res: Response) => {
+  const session = await requireSession(req, res);
+  if (!session) return undefined;
+  try {
+    const chosen = await portalPayerOf(session, req.query.team === 'true');
+    if ('error' in chosen) return res.status(HttpStatus.Forbidden).json({ error: chosen.error });
+    if (!(await cancelPlan(chosen.payer))) {
+      return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.noPlan });
+    }
+    return res.status(HttpStatus.Ok).json(usageSummaryOf(await peekBalance(chosen.payer), new Date()));
+  } catch (error) {
+    Logger.error('cancelling the plan failed:', error);
+    return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
+  }
+};
+
+export const postPlanResume = async (req: Request, res: Response) => {
+  const session = await requireSession(req, res);
+  if (!session) return undefined;
+  try {
+    if (!(await canPay(session.email))) {
+      return res.status(HttpStatus.Forbidden).json({ error: BILLING_ERRORS.testersOnly });
+    }
+    const chosen = await portalPayerOf(session, req.query.team === 'true');
+    if ('error' in chosen) return res.status(HttpStatus.Forbidden).json({ error: chosen.error });
+    if (!(await resumePlan(chosen.payer))) {
+      return res.status(HttpStatus.Conflict).json({ error: BILLING_ERRORS.planNotResumable });
+    }
+    return res.status(HttpStatus.Ok).json(usageSummaryOf(await peekBalance(chosen.payer), new Date()));
+  } catch (error) {
+    Logger.error('resuming the plan failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: BILLING_ERRORS.paymentsUnavailable });
   }
 };

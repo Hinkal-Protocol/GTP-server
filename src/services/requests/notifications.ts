@@ -13,11 +13,12 @@ import { askerWording, subjectNameOf } from './requests';
 const teamNameOf = async (found: RequestDocument): Promise<string | null> =>
   found.teamId ? ((await teamNamesOf([found.teamId])).get(found.teamId) ?? null) : null;
 
-const askerLabel = (found: RequestDocument, team: string | null): string =>
-  team ? `${found.requesterName} from ${team}` : found.requesterName;
+const askerLabel = (name: string, team: string | null): string => (team ? `${name} from ${team}` : name);
 
 const resultReaderOf = (found: RequestDocument, team: string | null): string =>
   team ?? firstNameOf(found.requesterName);
+
+const askedBySeveral = (found: RequestDocument): boolean => found.questions.some((question) => question.askedByEmail);
 
 const askerPersonOf = async (found: RequestDocument): Promise<EmailPerson> => ({
   name: found.requesterName,
@@ -33,11 +34,20 @@ const subjectPersonOf = async (found: RequestDocument, name: string): Promise<Em
   ),
 });
 
-// A team's answers reach the member who asked while they're still on it, else the team's owner.
-const askerRecipientOf = async (found: RequestDocument): Promise<string | null> => {
-  if (!found.requesterEmail) return null;
-  if (!found.teamId || (await isActiveMemberEmail(found.teamId, found.requesterEmail))) return found.requesterEmail;
-  return ownerEmailOf(found.teamId);
+// A team's answers reach the members who asked while they're still on it, else the team's owner.
+const askerRecipientsOf = async (found: RequestDocument): Promise<string[]> => {
+  const { teamId, requesterEmail } = found;
+  if (!requesterEmail) return [];
+  if (!teamId) return [requesterEmail];
+  const added = found.questions.flatMap((question) =>
+    question.askedByEmail && question.decision !== QUESTION_DECISION.cancelled ? [question.askedByEmail] : [],
+  );
+  const askers = [...new Set([requesterEmail, ...added])];
+  const active = await Promise.all(askers.map((email) => isActiveMemberEmail(teamId, email)));
+  const emails = askers.filter((_email, index) => active[index]);
+  if (active[0]) return emails;
+  const owner = await ownerEmailOf(teamId);
+  return owner ? [...new Set([owner, ...emails])] : emails;
 };
 
 const firstAskContent = (found: RequestDocument, reader: string, sender: EmailPerson, url: string): EmailContent => {
@@ -87,7 +97,7 @@ const followUpContent = (found: RequestDocument, reader: string, sender: EmailPe
 
 export const sendInviteEmail = async (found: RequestDocument, followUp: boolean): Promise<void> => {
   const team = await teamNameOf(found);
-  const asker = askerLabel(found, team);
+  const asker = askerLabel(found.requesterName, team);
   const reader = resultReaderOf(found, team);
   const count = found.questions.length;
   const several = count > 1;
@@ -115,10 +125,14 @@ const waitingWith = (count: number): string => {
   return 'They’re waiting';
 };
 
-export const sendAddedQuestionEmail = async (found: RequestDocument, count = 1): Promise<void> => {
+export const sendAddedQuestionEmail = async (
+  found: RequestDocument,
+  count = 1,
+  addedBy = found.requesterName,
+): Promise<void> => {
   const team = await teamNameOf(found);
-  const asker = askerLabel(found, team);
-  const first = firstNameOf(found.requesterName);
+  const asker = askerLabel(addedBy, team);
+  const first = askedBySeveral(found) ? resultReaderOf(found, team) : firstNameOf(found.requesterName);
   const several = count > 1;
   const what = several ? `${count} questions` : 'a question';
 
@@ -129,13 +143,13 @@ export const sendAddedQuestionEmail = async (found: RequestDocument, count = 1):
       `${asker} added ${what} for you`,
       {
         preheader: `${waitingWith(count)} with the ones ${first} sent earlier.`,
-        title: `${first} added ${what}`,
+        title: `${firstNameOf(addedBy)} added ${what}`,
         paragraphs: [`${several ? 'They sit' : 'It sits'} with the questions ${first} sent you earlier.`],
         cta: { label: `See all of ${first}’s questions`, url: inviteUrl(token) },
         note: `Same deal: ${resultReaderOf(found, team)} sees only the answers.`,
         warning: INVITE_LINK_WARNING,
       },
-      found.requesterName,
+      addedBy,
     );
     await rememberInviteMessage(found.requestId, messageId);
   } catch (error) {
@@ -187,38 +201,45 @@ const askerEmailContent = (
 
 export const sendAskerEmail = async (found: RequestDocument, outcome: AskerOutcome): Promise<void> => {
   try {
-    const to = await askerRecipientOf(found);
-    if (!to) return;
+    const recipients = await askerRecipientsOf(found);
+    if (!recipients.length) return;
     const name = await subjectNameOf(found);
-    const person = await subjectPersonOf(found, name);
-    await sendEmail(to, ASKER_EMAIL_SUBJECTS[outcome](name), askerEmailContent(found, outcome, name, person));
+    const content = askerEmailContent(found, outcome, name, await subjectPersonOf(found, name));
+    await Promise.all(recipients.map((to) => sendEmail(to, ASKER_EMAIL_SUBJECTS[outcome](name), content)));
   } catch (error) {
     Logger.error('asker email failed:', error);
   }
 };
 
-const usageBlockedContent = (first: string, portrait: EmailPerson, team: boolean): EmailContent =>
+const usageNoticeParagraphs = (rest: string, team: boolean): string[] =>
   team
-    ? {
-        preheader: `Turn on pay as you go to let ${first} finish answering.`,
-        portrait,
-        title: `${first}’s answer is waiting`,
-        paragraphs: [
-          `${first} is ready to answer, but your team doesn’t have enough GTP usage left for the check, so GTP can’t generate the answer yet.`,
-          `Turn on pay as you go for the team, or raise its limit, in Settings, Usage. Then ${first} can finish answering.`,
-        ],
-        cta: { label: 'See plans', url: pricingUrl() },
-      }
-    : {
-        preheader: `${first} is ready to answer. Upgrade your plan to continue.`,
-        portrait,
-        title: `${first}’s answer is waiting`,
-        paragraphs: [
-          `${first} is ready to answer, but you don’t have enough GTP usage left for the check, so GTP can’t generate the answer yet.`,
-          `Upgrade your plan, and ${first} can finish answering.`,
-        ],
-        cta: { label: 'See plans', url: pricingUrl() },
-      };
+    ? [
+        `Your team ran out of usage. Add more to get ${rest}.`,
+        'Turn on pay as you go for the team, or raise its limit, in Settings, Usage.',
+      ]
+    : [`You ran out of usage. Add more to get ${rest}.`];
+
+const usageBlockedContent = (first: string, portrait: EmailPerson, team: boolean, several: boolean): EmailContent => ({
+  preheader: `Add usage to get ${several ? 'them' : 'it'}.`,
+  portrait,
+  title: several ? `${first}’s answers are waiting` : `${first}’s answer is waiting`,
+  paragraphs: usageNoticeParagraphs(several ? 'your answers' : 'your answer', team),
+  cta: { label: 'Add usage', url: pricingUrl() },
+});
+
+const usagePartlyBlockedContent = (
+  first: string,
+  portrait: EmailPerson,
+  team: boolean,
+  requestId: string,
+): EmailContent => ({
+  preheader: 'Add usage to get the rest.',
+  portrait,
+  title: `Some of ${first}’s answers are ready`,
+  paragraphs: usageNoticeParagraphs('the rest', team),
+  cta: { label: 'Add usage', url: pricingUrl() },
+  secondCta: { label: 'Read the answers', url: askedUrl(requestId), quiet: true },
+});
 
 export const sendUsageBlockedEmail = async (found: RequestDocument): Promise<void> => {
   try {
@@ -226,12 +247,14 @@ export const sendUsageBlockedEmail = async (found: RequestDocument): Promise<voi
     const to = owner ?? found.requesterEmail;
     if (!to) return;
     const name = await subjectNameOf(found);
-    const whose = owner ? 'your team’s' : 'your';
-    await sendEmail(
-      to,
-      `${name}’s answer is waiting on ${whose} usage`,
-      usageBlockedContent(firstNameOf(name), await subjectPersonOf(found, name), Boolean(owner)),
-    );
+    const first = firstNameOf(name);
+    const portrait = await subjectPersonOf(found, name);
+    const team = Boolean(owner);
+    const accepted = acceptedQuestions(found);
+    const content = accepted.some((question) => question.artifact)
+      ? usagePartlyBlockedContent(first, portrait, team, found.requestId)
+      : usageBlockedContent(first, portrait, team, accepted.length > 1);
+    await sendEmail(to, content.title, content);
   } catch (error) {
     Logger.error('usage email failed:', error);
   }
@@ -258,12 +281,14 @@ export const sendUsageBackEmail = async (found: RequestDocument): Promise<void> 
 
 export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> => {
   const several = acceptedQuestions(found).length > 1;
+  const teamAsked = askedBySeveral(found);
 
   try {
     const reader = resultReaderOf(found, await teamNameOf(found));
+    const receiver = teamAsked ? reader : found.requesterName;
     const subject = several
-      ? `Your answers are on their way to ${found.requesterName}`
-      : `Your answer is on its way to ${found.requesterName}`;
+      ? `Your answers are on their way to ${receiver}`
+      : `Your answer is on its way to ${receiver}`;
     await sendEmail(found.subjectEmail, subject, {
       preheader: `${reader} sees only the ${several ? 'answers' : 'answer'}, never your emails.`,
       title: several ? 'Your answers are ready' : 'Your answer is ready',
@@ -272,7 +297,7 @@ export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> 
           ? `GTP generated verified answers and sent them to ${reader}. They see only the answers, never your emails.`
           : `GTP generated a verified answer and sent it to ${reader}. They see only the answer, never your emails.`,
       ],
-      box: [{ person: await askerPersonOf(found) }],
+      ...(!teamAsked && { box: [{ person: await askerPersonOf(found) }] }),
       cta: { label: 'See your answers', url: answerUrl(found.requestId) },
     });
   } catch (error) {
@@ -281,7 +306,7 @@ export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> 
 };
 
 export const sendShareAskedEmail = async (found: RequestDocument, email: string): Promise<void> => {
-  const asker = askerLabel(found, await teamNameOf(found));
+  const asker = askerLabel(found.requesterName, await teamNameOf(found));
 
   try {
     const token = await issueInviteToken(found.requestId);

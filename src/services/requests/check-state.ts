@@ -139,7 +139,12 @@ export const markCheckFailed = async (requestId: string, questionId: string, err
   await releaseIfIdle(requestId);
 };
 
-export const abortProving = async (requestId: string, questionId: string, runId: string): Promise<boolean> => {
+export const abortProving = async (
+  requestId: string,
+  questionId: string,
+  runId: string,
+  cancelled: boolean,
+): Promise<boolean> => {
   const { modifiedCount } = await RequestModel.updateOne(
     {
       requestId,
@@ -154,13 +159,15 @@ export const abortProving = async (requestId: string, questionId: string, runId:
     },
     {
       $set: {
-        'questions.$.check': {
-          state: CHECK_STATE.failed,
-          stage: null,
-          aliveAt: null,
-          error: REQUEST_ERRORS.checkInterrupted,
-          runId: null,
-        },
+        'questions.$.check': cancelled
+          ? null
+          : {
+              state: CHECK_STATE.failed,
+              stage: null,
+              aliveAt: null,
+              error: REQUEST_ERRORS.checkInterrupted,
+              runId: null,
+            },
         ...touched(),
       },
     },

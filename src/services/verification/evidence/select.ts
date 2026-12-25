@@ -88,10 +88,16 @@ export const searchQueriesFor = async (
   return queriesFrom(selectionPrompt(SELECTION_QUERY_PROMPT, depth), content);
 };
 
-export const slackQueriesFor = (question: string, prior = '', exclusions = '', depth?: CheckDepth): Promise<string[]> =>
+export const slackQueriesFor = (
+  question: string,
+  prior = '',
+  exclusions = '',
+  depth?: CheckDepth,
+  askerFiles: string[] = [],
+): Promise<string[]> =>
   queriesFrom(
     selectionPrompt(SELECTION_SLACK_QUERY_PROMPT, depth),
-    `QUESTION: ${question}${prior ? `\n\nPRIOR:\n${prior}` : ''}${excludedPart(exclusions)}`,
+    `QUESTION: ${question}${askerFiles.length ? `\nASKER_FILES: ${askerFiles.join('; ')}` : ''}${prior ? `\n\nPRIOR:\n${prior}` : ''}${excludedPart(exclusions)}`,
   );
 
 const pickIds = async <T extends { id: string }>(

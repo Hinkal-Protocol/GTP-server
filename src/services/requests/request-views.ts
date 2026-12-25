@@ -20,9 +20,15 @@ const fileView = ({ fileId, name, mimeType, size, sha256 }: RequestFileMeta): Re
   sha256,
 });
 
+const askedByNameOf = (
+  { requesterName, questions }: Pick<RequestDocument, 'requesterName' | 'questions'>,
+  { askedByName }: QuestionRecord,
+): string | undefined =>
+  askedByName ?? (questions.some((question) => question.askedByName) ? requesterName : undefined);
+
 // The subject reads the restated question and sees their own check; the asker reads their own wording.
 export const requestQuestionView = (
-  request: Pick<RequestDocument, 'requestId'>,
+  request: Pick<RequestDocument, 'requestId' | 'requesterName' | 'questions'>,
   question: QuestionRecord,
   asSubject: boolean,
   owner = true,
@@ -62,6 +68,8 @@ export const requestQuestionView = (
     question.paidBy &&
     question.paidBy !== CHECK_PAYER.asker && { paidBy: question.paidBy }),
   addedAt: question.addedAt?.toISOString() ?? null,
+  ...(owner && { askedByName: askedByNameOf(request, question) }),
+  ...(owner && !asSubject && question.askedByEmail && { askedByEmail: question.askedByEmail }),
 });
 
 // The same view getRequestForSubject gives its owner, so a chat can render straight from the side panel lists.

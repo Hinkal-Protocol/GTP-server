@@ -1,4 +1,4 @@
-import { TEAM_INVITE_TTL_DAYS, TEAM_NAME_MAX_LENGTH } from '@gtp/shared';
+import { TEAM_INVITE_TTL_DAYS, TEAM_NAME_MAX_LENGTH, teamAlreadyInvited } from '@gtp/shared';
 import { MILLISECONDS_PER_DAY, MILLISECONDS_PER_MINUTE } from './time.constants';
 
 export const TEAM_ID_PREFIX = 'team_';
@@ -29,14 +29,13 @@ export const TEAM_ERRORS = {
   inviteRole: 'Pick Admin or Member for each person.',
   inviteTwice: 'The same email is in the list twice.',
   alreadyMember: (email: string) => `${email} is already on the team.`,
+  alreadyInvited: teamAlreadyInvited,
   onAnotherTeam: (email: string) => `${email} is already on another team.`,
   memberNotFound: 'That person isn’t on the team.',
   inviteInvalid: 'This team invite isn’t valid anymore. Ask the team’s admin for a new one.',
   inviteWrongAccount: (email: string) => `This invite is for ${email}. Sign in with that Google account to join.`,
   planEnded: 'The team’s plan has ended, so no one can ask new questions. The team’s questions stay readable.',
   roleInvalid: 'Pick Admin or Member.',
-  waitingOnTeammate: (name: string) =>
-    `${name}’s question to this person is still waiting. You can follow up once they answer.`,
   invitesToday: 'That’s a lot of invites for one day. Try again tomorrow.',
   resendSoon: 'That invite was just sent. Give it a few minutes before sending it again.',
   pending: 'The team’s payment hasn’t gone through yet.',

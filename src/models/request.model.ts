@@ -162,6 +162,8 @@ const questionSchema = new Schema<QuestionRecord>(
     connected: { type: [String], default: undefined }, // private: sources the answerer's proofs came from, for admin usage
     relatedQuestionIds: { type: [String], default: undefined }, // earlier questions whose memos this one uses
     addedAt: { type: Date, default: null },
+    askedByEmail: { type: String, default: null, lowercase: true },
+    askedByName: { type: String, default: null },
     document: { type: documentSchema, default: null },
     shareLines: { type: shareLinesSchema, default: null },
     shareLinesTries: { type: Number, default: 0 },
@@ -210,6 +212,7 @@ const requestSchema = new Schema<RequestDocument>(
     questionUnseen: { type: Boolean, default: false },
     askerHiddenAt: { type: Date, default: null },
     usageNoticeAt: { type: Date, default: null },
+    usageNoticeDue: { type: Boolean, default: false },
     checkBlockedAt: { type: Date, default: null },
     checkUnblockedAt: { type: Date, default: null },
     undeliveredAt: { type: Date, default: null },

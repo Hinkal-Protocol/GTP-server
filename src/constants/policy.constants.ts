@@ -4,7 +4,6 @@ export const ISO_YEAR_LENGTH = 4;
 
 export const JUDGE_TEMPERATURE = 0;
 export const JUDGE_MAX_TOKENS = 32000;
-export const SPAN_DECIMALS = 1;
 export const MAX_REASONS = 8;
 export const MAX_REASONS_IN_DEPTH = 16;
 export const FACT_CHECK_MAX_TOKENS = 32000;

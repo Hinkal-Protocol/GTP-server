@@ -1,17 +1,11 @@
-import { type PaidPlan, PLAN_PRICE_USD } from '@gtp/shared';
+import type { PaidPlan } from '@gtp/shared';
 import { trusted } from 'mongoose';
-import {
-  OVER_USD_RATE,
-  PAYG_CANCELING,
-  PLAN_USAGE_SHARE,
-  STRIPE_SUBSCRIPTION_STATUS,
-  USAGE_WRITE_RETRIES,
-} from '@/constants';
+import { OVER_USD_RATE, PAYG_CANCELING, STRIPE_SUBSCRIPTION_STATUS, USAGE_WRITE_RETRIES } from '@/constants';
 import { UsageBalanceModel } from '@/models';
 import { noteUsageBack } from '@/services/requests/usage-notice';
 import { balanceOf, settleUsage } from '@/services/usage/balances';
-import { owedUsdOf } from '@/services/usage/spend';
-import type { CarriedUsage, PaygPeriod, UsageBalanceDocument } from '@/types';
+import { owedUsdOf, planGrantUsd } from '@/services/usage/spend';
+import type { PaygPeriod, UsageBalanceDocument } from '@/types';
 
 interface PlanPeriod {
   payer: string;
@@ -26,10 +20,9 @@ interface PlanState {
   payer: string;
   status: string;
   cancelsAt: Date | null;
+  scheduledPlan: PaidPlan | null;
   subscriptionId: string;
 }
-
-const grantOf = (plan: PaidPlan): number => Math.round(PLAN_PRICE_USD[plan] * PLAN_USAGE_SHARE[plan] * 100) / 100;
 
 export const saveCustomer = async (payer: string, customerId: string): Promise<string> => {
   await balanceOf(payer);
@@ -38,15 +31,6 @@ export const saveCustomer = async (payer: string, customerId: string): Promise<s
     { $set: { stripeCustomerId: customerId }, $inc: { revision: 1 } },
   );
   return (await balanceOf(payer)).stripeCustomerId ?? customerId;
-};
-
-const carriedFrom = (balance: UsageBalanceDocument, start: Date): CarriedUsage => {
-  const switched = balance.plan && balance.periodEnd && start < balance.periodEnd;
-  const left = switched
-    ? Math.max(0, balance.monthlyUsd - balance.monthlyUsedUsd) +
-      Math.max(0, balance.carriedUsd - balance.carriedUsedUsd)
-    : 0;
-  return { carriedPlan: left > 0 ? balance.plan : null, carriedUsd: left, carriedUsedUsd: 0 };
 };
 
 export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<void> => {
@@ -60,10 +44,10 @@ export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<
         plan,
         periodStart: start,
         periodEnd: end,
-        monthlyUsd: grantOf(plan),
+        monthlyUsd: planGrantUsd(plan),
         monthlyUsedUsd: 0,
-        ...carriedFrom(balance, start),
         tokensUsed: 0,
+        earlyStartTried: false,
         subscriptionId,
         status: STRIPE_SUBSCRIPTION_STATUS.active,
         ...(customerId && { stripeCustomerId: customerId }),
@@ -81,11 +65,17 @@ export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<
 };
 
 // Events of an older subscription can arrive late, so they never touch a newer one
-export const updatePlan = async ({ payer, status, cancelsAt, subscriptionId }: PlanState): Promise<void> => {
+export const updatePlan = async ({
+  payer,
+  status,
+  cancelsAt,
+  scheduledPlan,
+  subscriptionId,
+}: PlanState): Promise<void> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne(
     { payer, subscriptionId: trusted({ $in: [subscriptionId, null] }) },
-    { $set: { status, cancelsAt, subscriptionId }, $inc: { revision: 1 } },
+    { $set: { status, cancelsAt, scheduledPlan, subscriptionId }, $inc: { revision: 1 } },
   );
   await settleUsage(payer);
 };
@@ -99,11 +89,9 @@ export const endPlan = async (payer: string, subscriptionId: string): Promise<vo
         subscriptionId: null,
         status: STRIPE_SUBSCRIPTION_STATUS.canceled,
         cancelsAt: null,
+        scheduledPlan: null,
         periodEnd: null,
         monthlyUsd: 0,
-        carriedPlan: null,
-        carriedUsd: 0,
-        carriedUsedUsd: 0,
       },
       $inc: { revision: 1 },
     },

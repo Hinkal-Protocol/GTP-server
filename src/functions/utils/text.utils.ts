@@ -8,7 +8,7 @@ export const nameFromEmail = (email: string): string => {
   const words = email
     .split('@')[0]
     .split(/[._-]+/)
-    .filter(Boolean);
+    .filter((word) => /\D/.test(word));
   return words.length > 1 ? words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') : email;
 };
 

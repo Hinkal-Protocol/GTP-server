@@ -1,7 +1,5 @@
 import { Express } from 'express';
 import ping from '@/routes/ping';
-import accessInviteRoutes from '@/routes/accessInvites';
-import waitlistRoutes from '@/routes/waitlist';
 import enterpriseRoutes from '@/routes/enterprise';
 import feedbackRoutes from '@/routes/feedback';
 import authRoutes from '@/routes/auth';
@@ -27,8 +25,6 @@ import utmRoutes from '@/routes/utm';
 export const loadRoutes = (app: Express) => {
   app.use(BASE_URL, ping);
   app.use(BASE_URL, authRoutes);
-  app.use(BASE_URL, accessInviteRoutes);
-  app.use(BASE_URL, waitlistRoutes);
   app.use(BASE_URL, enterpriseRoutes);
   app.use(BASE_URL, feedbackRoutes);
   app.use(BASE_URL, emailCodeRoutes);

@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import {
   type AddQuestionsInput,
   ANSWER_SHARE_STATE,
+  type AnswerVisibilityResult,
   API_ERROR_CODES,
   CHAT_FILES_MAX,
   CHAT_FILES_MAX_BYTES,
@@ -51,7 +52,7 @@ import { sha256 } from '@/functions/crypto/hash';
 import { undeliverableReason } from '@/functions/mail';
 import { chatFiles, fileIdsOf, Logger, nameFromEmail } from '@/functions/utils';
 import { requireSession, sessionFromRequest } from '@/middlewares/requireSession';
-import { RequestModel } from '@/models';
+import { AccountModel, RequestModel } from '@/models';
 import { verifiedEmailFrom } from '@/services/auth/email-code';
 import { sessionAccountsOf } from '@/services/auth/google-auth';
 import { sessionEntriesFrom } from '@/services/auth/session-cookie';
@@ -65,14 +66,17 @@ import { languageCode } from '@/services/chat-copy/chat-copy';
 import { sendAddedQuestionEmail, sendAskerEmail, sendInviteEmail } from '@/services/requests/notifications';
 import { notePurpose } from '@/services/requests/purpose';
 import {
+  fileHashesOf,
+  foundFilesOf,
+  loadedFilesOf,
   type PreparedDocument,
   prepareDocument,
   requestFileOf,
   saveRequestFiles,
-  uploadedFilesOf,
 } from '@/services/requests/request-files';
 import { inboxRequestView, requestQuestionView, sentRequestView } from '@/services/requests/request-views';
 import {
+  addedBy,
   addRefusal,
   askerSees,
   askerTeamOf,
@@ -81,6 +85,7 @@ import {
   mayManageRound,
   type Person,
 } from '@/services/requests/team-access';
+import { shareLinkOf } from '@/services/share/share-link';
 import { PERSONAL_SPACE, type Space, spaceOf } from '@/services/teams/space';
 import { teamFacesOf } from '@/services/teams/teams';
 import { usageRevisionOf } from '@/services/usage/balances';
@@ -116,6 +121,7 @@ import {
   waitingContactCount,
   waitingInChat,
 } from '@/services/requests/requests';
+import { sendDueUsageNotice } from '@/services/requests/usage-notice';
 import type { AccountDocument, QuestionRecord, RequestDocument, RequestFileDocument } from '@/types';
 import { compilePredicate } from '@/services/verification/predicate/compile-predicate';
 
@@ -160,6 +166,13 @@ const inputFileHashes = (input: CreateRequestQuestionInput): string[] =>
 
 const recordFileHashes = (question: QuestionRecord): string[] =>
   question.document?.files.map((file) => file.sha256) ?? [];
+
+const takenKeys = (found: RequestDocument): Set<string> =>
+  new Set(
+    found.questions
+      .filter((question) => question.decision !== QUESTION_DECISION.cancelled)
+      .map((question) => questionKey(askerWording(question), recordFileHashes(question))),
+  );
 
 const questionNumbers = (indexes: number[]): string => {
   const numbers = indexes.map((index) => index + 1);
@@ -245,14 +258,20 @@ const filesBytes = (inputs: CreateRequestQuestionInput[], uploaded: Map<string, 
 const compileQuestions = async (
   inputs: CreateRequestQuestionInput[],
   owner: string | null,
-  requesterEmail: string,
+  asker: ChatOwner,
 ): Promise<Screened> => {
-  const uploaded = await uploadedFilesOf(
+  const found = await foundFilesOf(
     owner,
     inputs.flatMap((input) => fileIdsOf(input?.fileIds) ?? []),
-    requesterEmail,
+    asker,
   );
-  if (!uploaded) return { status: HttpStatus.BadRequest, error: QUESTION_ERRORS.fileNotFound };
+  const missing = inputs.flatMap((input, index) =>
+    (fileIdsOf(input?.fileIds) ?? []).some((fileId) => !found.some((file) => file.fileId === fileId)) ? [index] : [],
+  );
+  if (missing.length) {
+    return unreadableAt(missing, QUESTION_ERRORS.fileMissing, QUESTION_ERRORS.filesMissing, inputs.length);
+  }
+  const uploaded = await loadedFilesOf(found);
   if (filesBytes(inputs, uploaded) > CHAT_FILES_MAX_BYTES) {
     return { status: HttpStatus.BadRequest, error: QUESTION_ERRORS.files };
   }
@@ -344,7 +363,6 @@ export const createRequest = async (req: Request, res: Response) => {
       questions?: CreateRequestQuestionInput[];
       chat?: ChatTurn[];
       language?: unknown;
-      requesterName?: string;
       requesterEmail?: string;
       subjectEmail?: string;
     };
@@ -388,13 +406,12 @@ export const createRequest = async (req: Request, res: Response) => {
     const { questions, status, ...refused } = await compileQuestions(
       body.questions ?? [],
       session?.googleSub ?? null,
-      requesterEmail,
+      owner,
     );
     if (!questions) return res.status(status ?? HttpStatus.BadRequest).json(refused);
 
-    const requesterName = session
-      ? session.displayName || body.requesterName?.trim() || nameFromEmail(requesterEmail) || DEFAULT_REQUESTER_NAME
-      : nameFromEmail(requesterEmail) || DEFAULT_REQUESTER_NAME;
+    const account = session ?? (await AccountModel.findOne({ email: requesterEmail }, { displayName: 1 }));
+    const requesterName = account?.displayName.trim() || nameFromEmail(requesterEmail) || DEFAULT_REQUESTER_NAME;
     const created = await openRequest(requesterName, owner, body.subjectEmail, questions, body.chat, body.language);
     if (!created) {
       const requestId = await waitingInChat(owner, body.subjectEmail);
@@ -414,7 +431,7 @@ const withFreshIds = (questions: QuestionRecord[]): QuestionRecord[] =>
   questions.map((question) => ({ ...question, questionId: newQuestionId(), shareCode: newShareCode() }));
 
 const joinWaiting = async (
-  session: Person,
+  session: Person & Pick<AccountDocument, 'displayName'>,
   requestId: string,
   questions: QuestionRecord[],
 ): Promise<RequestDocument | string> => {
@@ -422,16 +439,13 @@ const joinWaiting = async (
   if (!found || isTerminal(found) || found.questions.some(isResponded)) return REQUEST_ERRORS.addAfterAccept;
   const refusal = await addRefusal(session, found);
   if (refusal) return refusal;
-  const taken = new Set(
-    found.questions
-      .filter((question) => question.decision !== QUESTION_DECISION.cancelled)
-      .map((question) => questionKey(askerWording(question), recordFileHashes(question))),
-  );
+  const taken = takenKeys(found);
   const fresh = questions.filter(
     (question) => !taken.has(questionKey(askerWording(question), recordFileHashes(question))),
   );
   if (!fresh.length) return REQUEST_ERRORS.alreadyAsked;
   if (found.questions.length + fresh.length > REQUEST_QUESTIONS_MAX) return REQUEST_ERRORS.questionsTooMany;
+  const by = addedBy(session, found);
   const updated = await RequestModel.findOneAndUpdate(
     {
       requestId,
@@ -439,14 +453,14 @@ const joinWaiting = async (
       'questions.decision': trusted({ $nin: RESPONDED_DECISIONS }),
     },
     {
-      $push: { questions: { $each: fresh.map((question) => ({ ...question, addedAt: new Date() })) } },
+      $push: { questions: { $each: fresh.map((question) => ({ ...question, ...by, addedAt: new Date() })) } },
       $set: { questionUnseen: true, ...touched() },
     },
     { new: true },
   );
   if (!updated) return REQUEST_ERRORS.addAfterAccept;
   recordUtmActivity({ email: session.email, event: UTM_EVENT.questions, questionCount: fresh.length });
-  await sendAddedQuestionEmail(updated, fresh.length);
+  await sendAddedQuestionEmail(updated, fresh.length, by.askedByName);
   return updated;
 };
 
@@ -473,14 +487,10 @@ export const createRequests = async (req: Request, res: Response) => {
     const space = await spaceOrRefuse(req, res, session);
     if (!space) return undefined;
 
-    const { questions, status, ...refused } = await compileQuestions(
-      body.questions ?? [],
-      session.googleSub,
-      session.email.toLowerCase(),
-    );
+    const owner = ownerIn(session, space);
+    const { questions, status, ...refused } = await compileQuestions(body.questions ?? [], session.googleSub, owner);
     if (!questions) return res.status(status ?? HttpStatus.BadRequest).json(refused);
 
-    const owner = ownerIn(session, space);
     const { requesterEmail } = owner;
     const requesterName = session.displayName || nameFromEmail(requesterEmail) || DEFAULT_REQUESTER_NAME;
     const result: SentToMany = { sent: [], failed: [] };
@@ -669,6 +679,7 @@ export const getRequestProgress = async (req: Request, res: Response) => {
       decidedAt: found.decidedAt?.toISOString() ?? null,
       cancelledAt: found.cancelledAt?.toISOString() ?? null,
       checkBlocked: Boolean(found.checkBlockedAt),
+      checkUnblocked: Boolean(found.checkUnblockedAt),
       undelivered: Boolean(found.undeliveredAt),
       deliveryDelayed: Boolean(found.deliveryDelayedAt),
     };
@@ -1004,7 +1015,7 @@ export const addQuestion = async (req: Request, res: Response) => {
     if (!found) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
     const refusal = await addRefusal(session, found);
     if (refusal) return res.status(HttpStatus.Forbidden).json({ error: refusal });
-    if (await isBlockedBy(found.requesterEmail, found)) {
+    if (await isBlockedBy(session.email, found)) {
       return res
         .status(HttpStatus.Forbidden)
         .json({ error: REQUEST_ERRORS.blocked, code: API_ERROR_CODES.recipientBlocked });
@@ -1017,13 +1028,14 @@ export const addQuestion = async (req: Request, res: Response) => {
     const { questions: inputs } = (req.body ?? {}) as AddQuestionsInput;
     const invalid = checkQuestionInputs(inputs);
     if (invalid) return res.status(invalid.status ?? HttpStatus.BadRequest).json({ error: invalid.error });
-    const taken = new Set(
-      found.questions
-        .filter((question) => question.decision !== QUESTION_DECISION.cancelled)
-        .map((question) => comparable(askerWording(question))),
-    );
+    const taken = takenKeys(found);
+    const uploadedHashes = await fileHashesOf(inputs.flatMap((input) => fileIdsOf(input?.fileIds) ?? []));
+    const hashesOf = (input: CreateRequestQuestionInput): string[] => [
+      ...inputFileHashes(input),
+      ...(fileIdsOf(input?.fileIds) ?? []).flatMap((fileId) => uploadedHashes.get(fileId) ?? []),
+    ];
     const repeated = inputs.findIndex(
-      (input) => typeof input?.question === 'string' && taken.has(comparable(input.question)),
+      (input) => typeof input?.question === 'string' && taken.has(questionKey(input.question, hashesOf(input))),
     );
     if (repeated >= 0) {
       return res
@@ -1034,13 +1046,10 @@ export const addQuestion = async (req: Request, res: Response) => {
     if (found.questions.length + inputs.length > REQUEST_QUESTIONS_MAX) {
       return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.questionsTooMany });
     }
-    const {
-      questions: records = [],
-      status,
-      ...refused
-    } = await compileQuestions(inputs, session.googleSub, session.email.toLowerCase());
+    const { questions: records = [], status, ...refused } = await compileQuestions(inputs, session.googleSub, found);
     if (!records.length) return res.status(status ?? HttpStatus.BadRequest).json(refused);
 
+    const by = addedBy(session, found);
     const updated = await RequestModel.findOneAndUpdate(
       {
         requestId: found.requestId,
@@ -1048,7 +1057,7 @@ export const addQuestion = async (req: Request, res: Response) => {
         'questions.decision': trusted({ $nin: RESPONDED_DECISIONS }),
       },
       {
-        $push: { questions: { $each: records.map((record) => ({ ...record, addedAt: new Date() })) } },
+        $push: { questions: { $each: records.map((record) => ({ ...record, ...by, addedAt: new Date() })) } },
         $set: { questionUnseen: true, ...touched() },
       },
       { new: true },
@@ -1056,7 +1065,7 @@ export const addQuestion = async (req: Request, res: Response) => {
     if (!updated) return res.status(HttpStatus.Conflict).json({ error: REQUEST_ERRORS.addAfterAccept });
     recordUtmActivity({ email: session.email, event: UTM_EVENT.questions, questionCount: records.length });
 
-    await sendAddedQuestionEmail(updated, records.length);
+    await sendAddedQuestionEmail(updated, records.length, by.askedByName);
 
     return res.status(HttpStatus.Created).json(sentRequestView(updated, await subjectNameOf(updated), session.email));
   } catch (error) {
@@ -1077,7 +1086,7 @@ export const cancelQuestion = async (req: Request, res: Response) => {
     const question = found && findQuestion(found, req.params.questionId);
     if (!found) return res.status(HttpStatus.NotFound).json({ error: ERROR_MESSAGES.requestNotFound });
     if (!question) return res.status(HttpStatus.NotFound).json({ error: REQUEST_ERRORS.questionNotFound });
-    if (!(await mayManageRound(session, found))) {
+    if (!(await mayManageRound(session, found, question))) {
       return res.status(HttpStatus.Forbidden).json({ error: REQUEST_ERRORS.notYourQuestion });
     }
     if (question.decision === QUESTION_DECISION.declined) {
@@ -1102,6 +1111,7 @@ export const cancelQuestion = async (req: Request, res: Response) => {
       await RequestModel.updateOne({ requestId: updated.requestId }, { $set: { status: REQUEST_STATUS.completed } });
       updated.status = REQUEST_STATUS.completed;
     }
+    await sendDueUsageNotice(updated.requestId);
     return res.status(HttpStatus.Ok).json({ status: updated.status });
   } catch (error) {
     Logger.error('cancelling a question failed:', error);
@@ -1135,7 +1145,8 @@ export const setQuestionVisibility = async (req: Request, res: Response) => {
       { $set: { 'questions.$.isPublic': isPublic, ...(!isPublic && { 'questions.$.shareImage': null }) } },
     );
     if (!isPublic && question.shareImage) await deleteShareImage(question.shareImage);
-    return res.status(HttpStatus.Ok).json({ isPublic });
+    const body: AnswerVisibilityResult = { isPublic, link: isPublic ? shareLinkOf(found, question) : null };
+    return res.status(HttpStatus.Ok).json(body);
   } catch (error) {
     Logger.error('changing question visibility failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });

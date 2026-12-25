@@ -6,12 +6,6 @@ export interface AskerIdentity {
   name: string;
 }
 
-// Who made a request: a signed-in or verified email, or a guest holding an invite
-export interface Caller {
-  by: string;
-  email: string | null;
-}
-
 export type AskerOutcome = (typeof ASKER_OUTCOME)[keyof typeof ASKER_OUTCOME];
 
 export type EmailCodeOutcome = (typeof EMAIL_CODE_OUTCOME)[keyof typeof EMAIL_CODE_OUTCOME];

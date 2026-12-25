@@ -55,6 +55,10 @@ export interface CheckRun {
   runId: string;
 }
 
+export interface AbortCheckInput extends CheckRun {
+  cancelled?: boolean;
+}
+
 export interface CheckChoice {
   depth: CheckDepth;
   exclusions: string;

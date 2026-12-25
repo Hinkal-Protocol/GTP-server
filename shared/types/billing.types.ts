@@ -30,10 +30,33 @@ export interface PaygRequest {
 }
 
 export interface PortalRequest {
-  plan: PaidPlan | null;
   team?: boolean;
   card?: boolean;
   fromSettings?: boolean;
+}
+
+export interface PlanRequest {
+  team: boolean;
+}
+
+export interface PlanSwitchRequest {
+  plan: PaidPlan;
+  chargeUsd: number;
+}
+
+export interface PlanSwitchQuote {
+  from: PaidPlan;
+  plan: PaidPlan;
+  upgrade: boolean;
+  priceUsd: number;
+  creditUsd: number;
+  chargeUsd: number;
+  startsNow: boolean;
+  startsAt: string | null;
+}
+
+export interface PlanSwitchResult {
+  payUrl: string | null;
 }
 
 export interface BillingCard {
@@ -50,6 +73,7 @@ export interface BillingInvoice {
   payAsYouGo: boolean;
   amount: number;
   currency: string;
+  url: string | null;
 }
 
 export interface BillingDetails {

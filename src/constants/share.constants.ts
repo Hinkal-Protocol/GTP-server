@@ -6,6 +6,7 @@ export const SHARE_LINES_MAX_TRIES = 2;
 
 export const SHARE_IMAGE_WIDTH = 1200;
 export const SHARE_IMAGE_HEIGHT = 630;
+export const SHARE_IMAGE_JPEG_QUALITY = 90;
 export const SHARE_IMAGE_BUCKET = 'gtp-share-images';
 const SHARE_IMAGE_URLS: Record<DeploymentMode, string> = {
   [DEPLOYMENT_MODES.development]: 'https://share-images-staging.askgtp.com',

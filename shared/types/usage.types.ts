@@ -6,10 +6,6 @@ export interface UsageDatedPart extends UsagePart {
   endsAt: string;
 }
 
-export interface UsageCarriedPart extends UsageDatedPart {
-  plan: string;
-}
-
 export interface UsagePaygPart {
   on: boolean;
   overdue: boolean;
@@ -26,7 +22,6 @@ export interface UsageSummary {
   leftPercent: number;
   resetsAt: string | null;
   monthly: UsageDatedPart | null;
-  carried: UsageCarriedPart | null;
   gifted: UsagePart | null;
   free: UsagePart | null;
   payg: UsagePaygPart | null;
@@ -34,5 +29,7 @@ export interface UsageSummary {
   anonymous: boolean;
   subscribed: boolean;
   cancelsAt: string | null;
+  endsOnCancel: boolean;
+  scheduledPlan: string | null;
   canPayForCheck: boolean;
 }

@@ -3,6 +3,9 @@ import { Gemini } from '@/API';
 import { Logger } from '@/functions/utils';
 import {
   GEMINI_MODEL,
+  ISO_DATE_LENGTH,
+  LABEL_BREAK_PATTERN,
+  LABELLED_QUESTIONS_PATTERN,
   QUESTION_BREAK_PATTERN,
   SHARPEN_ADDED_PATTERN,
   SHARPEN_MAX_TOKENS,
@@ -80,21 +83,27 @@ const fromReply = (question: string, reply: SharpenReply, withFiles: boolean): S
 };
 
 export const sharpenQuestion = async (question: string, files: string[] = []): Promise<SharpenedQuestion> => {
+  const asked = text(question);
   try {
-    const lines = question.replace(QUESTION_BREAK_PATTERN, '\n');
+    const breaks = LABELLED_QUESTIONS_PATTERN.test(question) ? LABEL_BREAK_PATTERN : QUESTION_BREAK_PATTERN;
+    const lines = question.replace(breaks, '\n');
+    const today = `TODAY: ${new Date().toISOString().slice(0, ISO_DATE_LENGTH)}`;
     const reply = await new Gemini().chat({
       model: GEMINI_MODEL,
       feature: 'sharpen',
       max_tokens: SHARPEN_MAX_TOKENS,
       system: SHARPEN_PROMPT,
-      content: files.length > 0 ? `FILES: ${files.join(', ')}\n\nQUESTION: ${lines}` : lines,
+      content:
+        files.length > 0
+          ? `${today}\n\nFILES: ${files.join(', ')}\n\nQUESTION: ${lines}`
+          : `${today}\n\nQUESTION: ${lines}`,
       json: true,
     });
-    if (!reply) return failed(question);
+    if (!reply) return failed(asked);
     const parsed = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as SharpenReply;
-    return fromReply(question, parsed, files.length > 0);
+    return fromReply(asked, parsed, files.length > 0);
   } catch (error) {
     Logger.error('Suggesting a sharper question failed; keeping the question as asked:', error);
-    return failed(question);
+    return failed(asked);
   }
 };

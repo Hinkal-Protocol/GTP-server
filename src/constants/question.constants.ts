@@ -1,4 +1,5 @@
 import {
+  CHAT_ACTION,
   CHAT_FILE_TYPES,
   CHAT_FILES_MAX,
   IDEAS_PER_BATCH,
@@ -9,11 +10,15 @@ import {
 import { MIN_CHARS_PER_TOKEN } from './gemini.constants';
 import { MILLISECONDS_PER_MINUTE } from './time.constants';
 
-export const SHARPEN_MAX_TOKENS = 400;
-export const ADDRESS_TO_YOU_MAX_TOKENS = 400;
+const QUESTIONS_TEXT_TOKENS = Math.ceil((REQUEST_QUESTIONS_MAX * QUESTION_MAX_LENGTH) / MIN_CHARS_PER_TOKEN);
+export const SHARPEN_MAX_TOKENS = 400 + QUESTIONS_TEXT_TOKENS;
+export const ADDRESS_TO_YOU_MAX_TOKENS = 400 + QUESTIONS_TEXT_TOKENS;
 export const SHARPEN_ADDED_PATTERN = /\[\[(.*?)\]\]/g;
 export const SHARPEN_STRAY_MARKER = /\[\[|\]\]/g;
 export const QUESTION_BREAK_PATTERN = /(?<=[?？؟])\s+/g;
+const QUESTION_LABEL = String.raw`(?:q(?:uestion)?\s?\d{0,2}\s?[:.)]|\d{1,2}[.)]|[-•*])\s`;
+export const LABELLED_QUESTIONS_PATTERN = new RegExp(String.raw`(?:^|[?？؟:]\s+)${QUESTION_LABEL}`, 'i');
+export const LABEL_BREAK_PATTERN = new RegExp(String.raw`(?<=[?？؟])\s+(?=${QUESTION_LABEL})`, 'gi');
 
 export const FOLLOW_UP_IDEAS = 2;
 export const FOLLOW_UP_MAX_TOKENS = 300;
@@ -41,11 +46,12 @@ export const CHAT_COPY_NOTES: Record<string, string> = {
     '"pay as you go" is the billing option that charges for usage past the plan; {limit} is a dollar amount',
   turnOnPayg: 'button that turns on the "pay as you go" billing option',
   raiseLimit: 'button that raises the monthly spending limit',
-  addCard: 'button that adds a payment card',
-  questionSet:
-    'a status meaning "the question is set": confirmed and final, like "Question confirmed". Never "a set of questions"',
-  keepingWording: 'status shown when the questioner kept their own wording instead of the suggested one',
+  checkBlockedLimit: '{used} and {limit} are dollar amounts such as $38 and $40',
+  blockedKeepPlan: '{plan} is a plan name such as Pro',
   suggested: 'badge on a question GTP reworded for the questioner',
+  usingSuggestion: 'label above a question: the questioner chose the wording GTP suggested',
+  keepingWording: 'label above a question: the questioner kept their own wording instead of the suggested one',
+  questionDropped: 'label above a question the questioner chose not to ask',
   yourWording: 'badge on the question as the questioner wrote it',
   yourQuestion: "heading above the questioner's question",
   continue: 'button that moves on to the next step',
@@ -92,7 +98,6 @@ export const CHAT_COPY_NOTES: Record<string, string> = {
   stopButton: 'button that stops GTP while it is reading the message',
   thinking: 'shown while GTP is working on a reply',
   closeLabel: 'button that closes an image preview',
-  stepLabelDecided: 'button for one of several questions reviewed one at a time, already decided',
   share: 'button that opens who can see an answer',
   sharePublic: 'status: the answer can be seen by anyone with the link',
   sharePrivate: 'status: only the questioner can see the answer',
@@ -127,6 +132,7 @@ export const UNDERSTAND_HISTORY_MAX_CHARS = 30_000;
 export const REQUEST_CHAT_MAX_CHARS = 15_000;
 // Prompt-only intent: a follow-up on this chat, shown to the questioner like a help answer.
 export const UNDERSTAND_CHAT_INTENT = 'chat';
+export const LONE_ACTIONS: string[] = [CHAT_ACTION.finish, CHAT_ACTION.show];
 export const HELP_ANSWER_MAX_LENGTH = 900 + REQUEST_QUESTIONS_MAX * QUESTION_MAX_LENGTH;
 
 export const ASKER_PROFILE_MAX_LENGTH = 400;
@@ -188,6 +194,8 @@ export const QUESTION_ERRORS = {
   fileUnreadable: 'GTP found nothing in that file, so it can’t be sent with the question.',
   filesUnreadable: 'GTP found nothing in their files, so they can’t be sent with the questions.',
   fileNotFound: 'That file was not found.',
+  fileMissing: 'That file was not found, so it can’t be sent with the question.',
+  filesMissing: 'Their files were not found, so they can’t be sent with the questions.',
   questionUnreadable: 'GTP can’t make sense of that question, so it can’t be sent. Reword it or remove it.',
   questionsUnreadable: 'GTP can’t make sense of those questions, so they can’t be sent. Reword or remove them.',
   questionSecret:

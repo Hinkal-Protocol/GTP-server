@@ -49,19 +49,27 @@ import { senderPayloadOf } from './senders';
 
 const MIN_LABEL_LENGTH = 3;
 
-// One identity per person: prefer an address from the item itself, since the model may return a bare name.
-const counterpartyOf = (item: RawEvidenceItem, subjectId: string, named?: unknown): string | null => {
+const othersIn = (item: RawEvidenceItem, subjectId: string): string[] => {
   const subject = addressOf(subjectId);
-  const others = [item.content.from, ...(item.content.to ?? item.content.participants ?? [])]
+  return [item.content.from, ...(item.content.to ?? item.content.participants ?? [])]
     .filter((participant): participant is string => Boolean(participant))
     .filter((participant) => !isSlackChannelLabel(participant))
     .filter((participant) => addressOf(participant) !== subject);
+};
+
+const namedCounterpartyOf = (item: RawEvidenceItem, subjectId: string, named: unknown): string | null => {
   const label = typeof named === 'string' ? named.trim().toLowerCase() : '';
   const matched =
-    label.length >= MIN_LABEL_LENGTH && others.find((participant) => participant.toLowerCase().includes(label));
+    label.length >= MIN_LABEL_LENGTH &&
+    othersIn(item, subjectId).find((participant) => participant.toLowerCase().includes(label));
   if (matched) return addressOf(matched);
-  if (label.includes('@')) return addressOf(label);
-  return others[0] ? addressOf(others[0]) : null;
+  return label.includes('@') ? addressOf(label) : null;
+};
+
+// One identity per person: prefer an address from the item itself, since the model may return a bare name.
+const counterpartyOf = (item: RawEvidenceItem, subjectId: string, named?: unknown): string | null => {
+  const [first] = othersIn(item, subjectId);
+  return namedCounterpartyOf(item, subjectId, named) ?? (first ? addressOf(first) : null);
 };
 
 const displayNameOf = (participant: string): string => {
@@ -334,7 +342,11 @@ const extractFromItems = async (
         id: sha256(`${item.id}:${idx}:${type}`).slice(0, EVENT_ID_LENGTH),
         subject_id: subjectId,
         counterparty_id: counterpartyOf(item, subjectId, r.counterparty),
-        counterparty_role: r.counterparty_role ? String(r.counterparty_role) : null,
+        counterparty_role:
+          r.counterparty_role &&
+          (namedCounterpartyOf(item, subjectId, r.counterparty) || isSenderNamed(item, r.counterparty))
+            ? String(r.counterparty_role)
+            : null,
         counterparty_organization: r.counterparty_organization ? String(r.counterparty_organization) : null,
         direction: !item.content.from || item.content.from === subjectId ? 'outbound' : 'inbound',
         event_type: type,
@@ -365,8 +377,22 @@ const extractFromItems = async (
   });
 };
 
-// A failed batch (bad JSON, empty reply, output cut off) is retried as two halves rather than lost; a half that fails
-// again does not cost the other half its events.
+const isAttachedDocument = (item: RawEvidenceItem): boolean =>
+  Boolean(item.file && !item.file.mimeType.startsWith('image/'));
+
+const halvesOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
+  const middle = Math.ceil(items.length / 2);
+  return [items.slice(0, middle), items.slice(middle)].filter((part) => part.length > 0);
+};
+
+const retryPartsOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
+  const documents = items.filter(isAttachedDocument);
+  const rest = items.filter((item) => !isAttachedDocument(item));
+  return [...halvesOf(rest), ...documents.map((document) => [document])];
+};
+
+// A failed batch (bad JSON, empty reply, output cut off) is retried in parts rather than lost: each attached PDF on its
+// own, and the rest in two halves. A part that fails again does not cost the others their events.
 const extractBatch = async (
   items: RawEvidenceItem[],
   subjectId: string,
@@ -392,14 +418,13 @@ const extractBatch = async (
     );
   } catch (error) {
     if (items.length < 2 || isOutOfUsage(error)) throw error;
-    Logger.warn('extraction batch failed, retrying in halves');
-    const middle = Math.ceil(items.length / 2);
-    const halves = await Promise.allSettled(
-      [items.slice(0, middle), items.slice(middle)].map((half) =>
-        extractFromItems(half, subjectId, question, asker, subjectNames, subjectName, exclusions, system, client),
+    Logger.warn('extraction batch failed, retrying in parts');
+    const parts = await Promise.allSettled(
+      retryPartsOf(items).map((part) =>
+        extractFromItems(part, subjectId, question, asker, subjectNames, subjectName, exclusions, system, client),
       ),
     );
-    const kept = halves.flatMap((half) => (half.status === 'fulfilled' ? [half.value] : []));
+    const kept = parts.flatMap((part) => (part.status === 'fulfilled' ? [part.value] : []));
     if (!kept.length) throw error;
     return kept.flat();
   }
@@ -408,11 +433,14 @@ const extractBatch = async (
 const chunksOf = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 
+const readsAlone = (item: RawEvidenceItem): boolean => Boolean(item.file && item.provenance.source !== 'slack');
+
 // Items of one thread or meeting go into the same batch, so a reply is read with what it answers and a meeting as a whole.
-// PDFs are read in small batches of their own, as each one is attached to the request.
+// Email PDFs are read in small batches of their own, as each one is attached to the request; files shared in Slack are
+// read with their thread.
 const batchesOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
   const groups = new Map<string, RawEvidenceItem[]>();
-  for (const item of items.filter((entry) => !entry.file)) {
+  for (const item of items.filter((entry) => !readsAlone(entry))) {
     const key = item.thread ?? item.id;
     const group = groups.get(key);
     if (group) group.push(item);
@@ -430,18 +458,15 @@ const batchesOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
   }
   if (current.length) batches.push(current);
 
-  return [
-    ...batches,
-    ...chunksOf(
-      items.filter((item) => item.file),
-      EXTRACTION_FILE_BATCH_SIZE,
-    ),
-  ];
+  return [...batches, ...chunksOf(items.filter(readsAlone), EXTRACTION_FILE_BATCH_SIZE)];
 };
 
 const isWorthReading = (item: RawEvidenceItem): boolean => Boolean(item.file || (item.content.body ?? '').trim());
 
-export const extractionInputOf = (items: RawEvidenceItem[], depth?: CheckDepth): { chars: number; files: number } => {
+export const extractionInputOf = (
+  items: RawEvidenceItem[],
+  depth?: CheckDepth,
+): { chars: number; files: number; repeatedSystemChars: number } => {
   const system = extractionPrompt(depth).length;
   const batches = batchesOf(items.filter(isWorthReading));
   const chars = batches.reduce(
@@ -453,7 +478,11 @@ export const extractionInputOf = (items: RawEvidenceItem[], depth?: CheckDepth):
       ),
     0,
   );
-  return { chars, files: batches.flat().filter((item) => item.file).length };
+  return {
+    chars,
+    files: batches.flat().filter((item) => item.file).length,
+    repeatedSystemChars: system * Math.max(0, batches.length - 1),
+  };
 };
 
 export const extractEvents = async (

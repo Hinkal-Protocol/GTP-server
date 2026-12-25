@@ -58,6 +58,13 @@ import {
   parseGranolaMeetings,
   type Proof,
   SLACK_DEFAULT_TEAM_NAME,
+  SLACK_FILE_INFO_METHOD,
+  SLACK_FILE_MAX_BYTES,
+  SLACK_FILE_SEARCH_METHOD,
+  SLACK_FILES_BYTES_MAX,
+  SLACK_FILES_HOST,
+  SLACK_FILES_MAX,
+  SLACK_FILES_ORIGIN_HOST,
   SLACK_PEOPLE_METHOD,
   SLACK_PERSON_PREFIX,
   SLACK_SUBJECT_MENTION,
@@ -66,16 +73,30 @@ import {
   SLACK_THREAD_LOOKUP_QUERY,
   type SlackAuthTest,
   type SlackConversationsPage,
+  type SlackFile,
+  slackFileConversations,
+  type SlackFileInfo,
+  slackFileName,
+  slackFileNameMatches,
+  type SlackFileSearchPage,
+  slackFileShareOf,
+  slackFileTypeOf,
+  slackFileUrl,
+  slackImageTypeOf,
+  slackMessageText,
   slackMessageToEvidence,
   slackParticipant,
   type SlackPerson,
   slackPersonId,
+  type SlackSearchedFile,
   type SlackSearchMatch,
   type SlackSearchPage,
+  type SlackSharedFile,
   slackThreadTs,
   type SlackUser,
   type SlackUserInfo,
   splitText,
+  trimSlackFile,
 } from '@gtp/shared';
 import {
   ATTACHMENT_BYTES_MAX,
@@ -124,6 +145,10 @@ export const newEvidenceStore = (): EvidenceStore => ({
     texts: new Map(),
     parentOf: new Map(),
     people: new Map(),
+    files: new Map(),
+    fileInfos: new Map(),
+    searchedFiles: new Map(),
+    downloads: [],
   },
   granola: { touched: false, email: null, freePlan: false, meetings: new Map(), transcripts: new Map() },
 });
@@ -190,6 +215,8 @@ const SLACK_PARAMS: Record<string, string[]> = {
   'users.conversations': ['types', 'limit', 'exclude_archived', 'cursor'],
   'search.messages': ['query', 'count', 'page', 'sort', 'sort_dir'],
   [SLACK_PEOPLE_METHOD]: ['user'],
+  [SLACK_FILE_INFO_METHOD]: ['file'],
+  [SLACK_FILE_SEARCH_METHOD]: ['query', 'count', 'page', 'sort', 'sort_dir'],
 };
 
 const parse = <T>(body: string, error: string): T => {
@@ -402,6 +429,33 @@ const ingestGithub = (store: EvidenceStore, fetched: VerifiedFetch): void => {
   throw new Error(EVIDENCE_ERRORS.githubBadResponse);
 };
 
+const addSharedFiles = (
+  slack: EvidenceStore['slack'],
+  conversationId: string,
+  { ts, user, text, subtype, bot_id: botId, files = [], permalink }: Omit<SlackSearchMatch, 'channel'>,
+): void => {
+  const threadTs = slackThreadTs(permalink) ?? ts;
+  if (!ts || !threadTs) return;
+  const trimmed = files.map(trimSlackFile);
+  const message = { ts, user, text: text?.slice(0, SLACK_THREAD_CONTEXT_MAX), subtype, bot_id: botId, files: trimmed };
+  for (const file of trimmed) {
+    if (file.id && !slack.files.has(file.id)) slack.files.set(file.id, { file, conversationId, message, threadTs });
+  }
+};
+
+const addSearchedFile = (slack: EvidenceStore['slack'], file: SlackFile, query: string): void => {
+  const conversation = slackFileConversations(file)
+    .map((id) => slack.conversations.get(id))
+    .find(Boolean);
+  if (!file.id || !conversation || slack.searchedFiles.has(file.id) || !slackFileNameMatches(file, [query])) return;
+  const team = file.user_team ?? file.source_team;
+  const sharedWithTeam = Boolean(conversation.is_ext_shared && conversation.context_team_id === slack.teamId);
+  const ownTeam = team ? team === slack.teamId : !conversation.is_ext_shared;
+  if (ownTeam || sharedWithTeam) {
+    slack.searchedFiles.set(file.id, { file: trimSlackFile(file), conversationId: conversation.id });
+  }
+};
+
 const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
   const { slack } = store;
   slack.touched = true;
@@ -446,6 +500,20 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
     return;
   }
 
+  if (method === SLACK_FILE_INFO_METHOD) {
+    const { file } = parse<SlackFileInfo>(body, EVIDENCE_ERRORS.slackBadResponse);
+    if (!file?.id || file.id !== url.searchParams.get('file')) throw new Error(EVIDENCE_ERRORS.slackBadResponse);
+    slack.fileInfos.set(file.id, trimSlackFile(file));
+    return;
+  }
+
+  if (method === SLACK_FILE_SEARCH_METHOD) {
+    for (const file of parse<SlackFileSearchPage>(body, EVIDENCE_ERRORS.slackBadResponse).files?.matches ?? []) {
+      addSearchedFile(slack, file, url.searchParams.get('query') ?? '');
+    }
+    return;
+  }
+
   const threadLookup = SLACK_THREAD_LOOKUP_QUERY.test(url.searchParams.get('query') ?? '');
   const { userId, teamId } = slack;
   const ingestMatch = ({ channel, ...message }: SlackSearchMatch): void => {
@@ -458,8 +526,9 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
     if (ownMs > 0) slack.firstOwnMs = Math.min(slack.firstOwnMs ?? ownMs, ownMs);
 
     if (!conversation) return;
-    if (message.ts && message.text)
-      slack.texts.set(`${conversation.id}-${message.ts}`, { text: message.text, user: message.user });
+    const text = slackMessageText(message);
+    if (message.ts && text) slack.texts.set(`${conversation.id}-${message.ts}`, { text, user: message.user });
+    addSharedFiles(slack, conversation.id, message);
     if (threadLookup) return;
     const item = slackMessageToEvidence(message, conversation, slack.teamName ?? SLACK_DEFAULT_TEAM_NAME, userId);
     if (!item) return;
@@ -470,6 +539,16 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
   for (const match of parse<SlackSearchPage>(body, EVIDENCE_ERRORS.slackBadResponse).messages?.matches ?? []) {
     ingestMatch(match);
   }
+};
+
+const base64Bytes = (data: string): number => (data.length * 3) / 4;
+
+const ingestSlackFile = ({ slack }: EvidenceStore, url: URL, body: string): void => {
+  const bytes = base64Bytes(body);
+  const kept = slack.downloads.reduce((sum, download) => sum + base64Bytes(download.data), 0);
+  const fits = bytes > 0 && bytes <= SLACK_FILE_MAX_BYTES && kept + bytes <= SLACK_FILES_BYTES_MAX;
+  const known = slack.downloads.some((download) => download.url === url.href);
+  if (fits && !known && slack.downloads.length < SLACK_FILES_MAX) slack.downloads.push({ url: url.href, data: body });
 };
 
 interface GranolaCall {
@@ -572,6 +651,9 @@ export const ingestFetch = (store: EvidenceStore, fetched: VerifiedFetch): void 
   if (url.hostname === GMAIL_HOST) ingestGmail(store, url, body);
   else if (url.hostname === GITHUB_HOST) ingestGithub(store, fetched);
   else if (url.hostname === SLACK_HOST) ingestSlack(store, url, body);
+  else if (url.hostname === SLACK_FILES_HOST) ingestSlackFile(store, url, body);
+  else if (url.hostname === SLACK_FILES_ORIGIN_HOST)
+    ingestSlackFile(store, new URL(`${url.pathname}${url.search}`, `https://${SLACK_FILES_HOST}`), body);
   else if (url.hostname === GRANOLA_HOST) ingestGranola(store, fetched);
   else throw new Error(EVIDENCE_ERRORS.badResponse);
 
@@ -782,6 +864,132 @@ const withSlackPerson = (item: EvidenceItem, { slack }: EvidenceStore): Evidence
   return id ? { ...item, participants: [slackParticipant(id, slack.people.get(id)), ...rest] } : item;
 };
 
+interface SlackFileSource {
+  file: SlackFile;
+  item: EvidenceItem;
+  sharedIn: string;
+  after: string;
+}
+
+interface ProvenSlackFile extends SlackFileSource {
+  data: string;
+}
+
+const sharedMessageItem = (
+  store: EvidenceStore,
+  { conversationId, message, threadTs }: SlackSharedFile,
+  items: Map<string, EvidenceItem>,
+  threadStarts: Set<string>,
+): EvidenceItem | null => {
+  const { slack } = store;
+  const id = `${conversationId}-${message.ts}`;
+  const known = items.get(id);
+  if (known) return known;
+
+  const conversation = slack.conversations.get(conversationId);
+  if (!conversation || !slack.userId || !threadStarts.has(id)) return null;
+  const item = slackMessageToEvidence(message, conversation, slack.teamName ?? SLACK_DEFAULT_TEAM_NAME, slack.userId);
+  if (!item) return null;
+  return withSlackPerson({ ...item, thread: `slack-${conversationId}-${threadTs}` }, store);
+};
+
+const searchedFileItem = (store: EvidenceStore, { file, conversationId }: SlackSearchedFile): EvidenceItem | null => {
+  const { slack } = store;
+  const conversation = slack.conversations.get(conversationId);
+  if (!conversation || !slack.userId) return null;
+  const share = slackFileShareOf(file, conversationId);
+  const ts = share?.ts ?? (file.created ? String(file.created) : undefined);
+  const message = { ts, user: file.user, files: [file] };
+  const item = slackMessageToEvidence(message, conversation, slack.teamName ?? SLACK_DEFAULT_TEAM_NAME, slack.userId);
+  if (!item || predatesSubject(item, slack.firstOwnMs)) return null;
+  const threadTs = share?.thread_ts ?? share?.ts;
+  return withSlackPerson(threadTs ? { ...item, thread: `slack-${conversationId}-${threadTs}` } : item, store);
+};
+
+const toSlackFileItems = async ({
+  file,
+  item: source,
+  sharedIn,
+  after,
+  data,
+}: ProvenSlackFile): Promise<EvidenceItem[]> => {
+  const name = slackFileName(file);
+  const type = slackFileTypeOf(file);
+  const item = { ...source, id: `${source.id}${ATTACHMENT_ID_MARK}${file.id}` };
+
+  if (type === 'image' || type === 'pdf') {
+    const mimeType = type === 'image' ? slackImageTypeOf(data) : GMAIL_FILE_TYPES.pdf;
+    if (!mimeType || (type === 'pdf' && !data.startsWith(PDF_BASE64_PREFIX))) return [];
+    const kind = type === 'image' ? 'Image' : 'PDF document';
+    return [
+      {
+        ...item,
+        body: `${kind} "${name}", ${sharedIn}. Its full content is in the attached file.${after}`,
+        file: { name, mimeType, data },
+      },
+    ];
+  }
+  if (!type) return [];
+
+  try {
+    const text = (await attachmentText(type, data))?.trim().slice(0, ATTACHMENT_TEXT_MAX);
+    if (!text) return [];
+    const parts = splitText(text, ATTACHMENT_TEXT_CHUNK);
+    return parts.map((part, number) => ({
+      ...item,
+      id: `${item.id}-${number}`,
+      body: `Text of the ${type.toUpperCase()} document "${name}", ${sharedIn}${parts.length > 1 ? `, part ${number + 1} of ${parts.length}` : ''}:\n${part}`,
+    }));
+  } catch {
+    Logger.warn(`a ${type} file shared in Slack could not be read`);
+    return [];
+  }
+};
+
+const slackFileItems = async (store: EvidenceStore, items: Map<string, EvidenceItem>): Promise<EvidenceItem[]> => {
+  const { slack } = store;
+  const byUrl = new Map<string, SlackSharedFile>();
+  for (const shared of slack.files.values()) {
+    const file = (shared.file.id && slack.fileInfos.get(shared.file.id)) || shared.file;
+    const url = slackFileUrl(file);
+    if (url && !byUrl.has(url)) byUrl.set(url, { ...shared, file });
+  }
+
+  const searchedByUrl = new Map<string, { searched: SlackSearchedFile; file: SlackFile }>();
+  for (const searched of slack.searchedFiles.values()) {
+    const file = (searched.file.id && slack.fileInfos.get(searched.file.id)) || searched.file;
+    const url = slackFileUrl(file);
+    if (url && !searchedByUrl.has(url)) searchedByUrl.set(url, { searched, file });
+  }
+
+  const threadStarts = new Set([...items.keys()].flatMap((id) => slack.parentOf.get(id) ?? []));
+  const sourceOf = (url: string): SlackFileSource | null => {
+    const shared = byUrl.get(url);
+    const message = shared ? sharedMessageItem(store, shared, items, threadStarts) : null;
+    if (shared && message) {
+      const sharedIn = `shared in the Slack message ${message.id}`;
+      return { file: shared.file, item: message, sharedIn, after: ` That message:\n${message.body}` };
+    }
+    const found = searchedByUrl.get(url);
+    const item = found ? searchedFileItem(store, found.searched) : null;
+    if (!found || !item) return null;
+    const sharedIn = `shared in the Slack conversation ${item.title}, found by its name; the message it was shared with was not read`;
+    return { file: found.file, item, sharedIn, after: '' };
+  };
+
+  const read = new Set<string>();
+  const proven = slack.downloads.flatMap(({ url, data }): ProvenSlackFile[] => {
+    const source = sourceOf(url);
+    const id = source?.file.id;
+    if (!source || !id || read.has(id)) return [];
+    read.add(id);
+    return [{ ...source, data }];
+  });
+
+  const settled = await mapWithConcurrency(proven, ATTACHMENT_PARSE_CONCURRENCY, toSlackFileItems);
+  return settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : []));
+};
+
 const githubRepositoryRecords = (github: EvidenceStore['github']): GithubRepositoryRecord[] => {
   const activityByKey = new Map(
     githubBusiestRepositories(github.found).map(([name, activity]) => [name.toLowerCase(), { name, activity }]),
@@ -830,7 +1038,8 @@ export const buildEvidence = async (store: EvidenceStore): Promise<ProvenEvidenc
   if (slack.touched) {
     const kept = [...slack.items.values()].filter((item) => !predatesSubject(item, slack.firstOwnMs));
     const keptIds = new Set(kept.map((item) => item.id));
-    evidence.push(...kept.map((item) => withSlackPerson(withThreadStart(item, store, keptIds), store)));
+    const messages = kept.map((item) => withSlackPerson(withThreadStart(item, store, keptIds), store));
+    evidence.push(...messages, ...(await slackFileItems(store, new Map(messages.map((item) => [item.id, item])))));
   }
   const own = new Set([...mailboxes, granola.email].filter(Boolean));
   for (const meeting of granola.meetings.values()) {

@@ -1,4 +1,4 @@
-import { PAY_AS_YOU_GO, PAYG_BILL_AT_USD } from '@gtp/shared';
+import { type PaidPlan, PAY_AS_YOU_GO, PAYG_BILL_AT_USD } from '@gtp/shared';
 import type Stripe from 'stripe';
 import { CENTS_PER_USD, STRIPE_SUBSCRIPTION_STATUS, UTM_EVENT, UTM_PAID_CURRENCY } from '@/constants';
 import { Logger } from '@/functions/utils';
@@ -17,6 +17,17 @@ const secondsToDate = (seconds: number): Date => new Date(seconds * 1000);
 
 const idOf = (value: string | { id: string } | null | undefined): string | null =>
   typeof value === 'string' ? value : (value?.id ?? null);
+
+export const scheduledPlanOf = async (subscription: Stripe.Subscription): Promise<PaidPlan | null> => {
+  const scheduleId = idOf(subscription.schedule);
+  if (!scheduleId) return null;
+  const schedule = await stripe.subscriptionSchedules.retrieve(scheduleId);
+  const now = Date.now() / 1000;
+  const next = schedule.phases.find((phase) => phase.start_date > now);
+  const priceId = idOf(next?.items[0]?.price);
+  if (!priceId || priceId === subscription.items.data[0]?.price.id) return null;
+  return planOfPrice(priceId);
+};
 
 const isPaid = (invoice: Stripe.Subscription['latest_invoice']): boolean =>
   typeof invoice === 'object' && invoice?.status === 'paid';
@@ -81,6 +92,7 @@ export const syncSubscription = async (subscriptionId: string): Promise<void> =>
     payer,
     status: subscription.status,
     cancelsAt: subscription.cancel_at ? secondsToDate(subscription.cancel_at) : null,
+    scheduledPlan: await scheduledPlanOf(subscription),
     subscriptionId,
   });
 };

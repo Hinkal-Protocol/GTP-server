@@ -20,7 +20,7 @@ import {
 } from '@/constants';
 import { hmacText } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
-import { callerOf } from '@/middlewares/requireSession';
+import { callerEmailOf } from '@/middlewares/requireSession';
 import { FeedbackModel, RequestModel } from '@/models';
 
 const KINDS: readonly unknown[] = Object.values(FEEDBACK_KIND);
@@ -50,10 +50,9 @@ export const rateFeedback = async (req: Request, res: Response) => {
     return res.status(HttpStatus.BadRequest).json({ error: FEEDBACK_ERRORS.noteRequired });
 
   try {
-    const rater = await callerOf(req);
-    if (!rater) return res.status(HttpStatus.Unauthorized).json({ error: ERROR_MESSAGES.signInRequired });
-    const { by, email } = rater;
-    const match = { by, kind: item.kind, target: item.target, textHash: hmacText(`${by}:${item.text}`) };
+    const email = await callerEmailOf(req);
+    if (!email) return res.status(HttpStatus.Unauthorized).json({ error: ERROR_MESSAGES.signInRequired });
+    const match = { by: email, kind: item.kind, target: item.target, textHash: hmacText(`${email}:${item.text}`) };
     if (rating === null) {
       await FeedbackModel.deleteOne(match);
     } else {

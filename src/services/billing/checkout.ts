@@ -51,44 +51,14 @@ export const startPaygCheckout = async (email: string, limitUsd: number): Promis
   return session.client_secret ?? '';
 };
 
-const switchFlow = async (
-  subscriptionId: string,
-  plan: PaidPlan,
-): Promise<Stripe.BillingPortal.SessionCreateParams.FlowData | undefined> => {
-  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  const [item] = subscription.items.data;
-  const price = await priceIdOf(plan);
-  if (!item || item.price.id === price) return undefined;
-  return {
-    type: 'subscription_update_confirm',
-    subscription_update_confirm: { subscription: subscriptionId, items: [{ id: item.id, price, quantity: 1 }] },
-    after_completion: { type: 'redirect', redirect: { return_url: pricingUrl() } },
-  };
-};
-
-const flowFor = async (
-  subscriptionId: string | null,
-  plan: PaidPlan | null,
-  card: boolean,
-): Promise<Stripe.BillingPortal.SessionCreateParams.FlowData | undefined> => {
-  if (card) return { type: 'payment_method_update' };
-  return plan && subscriptionId ? switchFlow(subscriptionId, plan) : undefined;
-};
-
-export const portalUrlFor = async (
-  payer: string,
-  plan: PaidPlan | null,
-  card = false,
-  fromSettings = false,
-): Promise<string | null> => {
+export const portalUrlFor = async (payer: string, card = false, fromSettings = false): Promise<string | null> => {
   const balance = await peekBalance(payer);
   if (!balance.stripeCustomerId) return null;
-  const flow = await flowFor(balance.subscriptionId, plan, card);
   const session = await stripe.billingPortal.sessions.create({
     customer: balance.stripeCustomerId,
     configuration: isTeamPayer(payer) ? STRIPE_TEAM_PORTAL_CONFIGURATION : STRIPE_PORTAL_CONFIGURATION,
     return_url: fromSettings ? billingSettingsUrl() : pricingUrl(),
-    ...(flow && { flow_data: flow }),
+    ...(card && { flow_data: { type: 'payment_method_update' } }),
   });
   return session.url;
 };

@@ -1,7 +1,8 @@
 export const PLAN_PRICE_USD = { personal: 29, pro: 99, team: 299 } as const;
+export const PLAN_NAMES = { personal: 'Personal', pro: 'Pro', team: 'Team' } as const;
 
 export const FREE_CHECKS = 3;
-export const PLAN_CHECKS = { personal: 10, pro: 40, team: 150 } as const;
+export const PLAN_CHECKS = { personal: 6, pro: 24, team: 90 } as const;
 
 export const PAY_AS_YOU_GO = 'payg';
 export const PAYG_MIN_LIMIT_USD = 10;

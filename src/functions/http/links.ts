@@ -3,8 +3,6 @@ import { SETTINGS_QUERY_PARAM, WEB_ORIGIN } from '@gtp/shared';
 // Tokens go in the fragment, which browsers never send to a server or in a Referer.
 export const inviteUrl = (token: string): string => `${WEB_ORIGIN}/invite#${token}`;
 
-export const joinUrl = (token: string): string => `${WEB_ORIGIN}/join#${token}`;
-
 export const teamInviteUrl = (token: string): string => `${WEB_ORIGIN}/team-invite#${token}`;
 
 export const answerResultUrl = (requestId: string, questionId: string): string =>

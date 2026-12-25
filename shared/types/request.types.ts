@@ -70,10 +70,20 @@ export interface RequestQuestion {
   excludedOwn?: string;
   paidBy?: CheckPayer;
   addedAt: string | null;
+  askedByEmail?: string;
+  askedByName?: string;
 }
 
 export interface AnswerShareLink {
   link: string;
+}
+
+export interface AnswerVisibilityResult {
+  isPublic: boolean;
+  link: string | null;
+}
+
+export interface AnswerSharePost {
   line: string | null;
   image: string | null;
 }

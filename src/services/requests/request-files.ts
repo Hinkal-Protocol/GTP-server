@@ -22,6 +22,7 @@ import type {
   StoredRequestFile,
 } from '@/types';
 import { askAboutFiles, readFilesForModel } from '../questions/file-content';
+import { type ChatOwner, sentFilter } from './requests';
 
 export interface PreparedDocument {
   document: QuestionDocumentRecord;
@@ -131,12 +132,11 @@ export const saveUploadedFile = async (owner: string, file: ChatFileInput): Prom
   return stored.fileId;
 };
 
-const sentFileIdsOf = async (requesterEmail: string, fileIds: string[]): Promise<string[]> => {
-  if (!requesterEmail || !fileIds.length) return [];
+const sentFileIdsOf = async (asker: ChatOwner | undefined, fileIds: string[]): Promise<string[]> => {
+  if (!asker || !fileIds.length) return [];
   const requests = await RequestModel.find(
     {
-      requesterEmail: requesterEmail.toLowerCase(),
-      askerHiddenAt: null,
+      ...sentFilter(asker),
       'questions.document.files.fileId': trusted({ $in: fileIds }),
     },
     { 'questions.document.files.fileId': 1 },
@@ -147,26 +147,43 @@ const sentFileIdsOf = async (requesterEmail: string, fileIds: string[]): Promise
   return fileIds.filter((fileId) => sent.includes(fileId));
 };
 
-export const uploadedFilesOf = async (
+export const foundFilesOf = async (
   owner: string | null,
   fileIds: string[],
-  requesterEmail = '',
-): Promise<Map<string, RequestFileDocument> | null> => {
-  if (!fileIds.length) return new Map();
+  asker?: ChatOwner,
+): Promise<StoredRequestFile[]> => {
+  if (!fileIds.length) return [];
   const owned = owner
     ? await RequestFileModel.find({ fileId: trusted({ $in: fileIds }), owner }).lean<StoredRequestFile[]>()
     : [];
   const sentIds = await sentFileIdsOf(
-    requesterEmail,
+    asker,
     fileIds.filter((fileId) => !owned.some((file) => file.fileId === fileId)),
   );
   const sent = sentIds.length
     ? await RequestFileModel.find({ fileId: trusted({ $in: sentIds }) }).lean<StoredRequestFile[]>()
     : [];
-  const found = [...owned, ...sent];
-  if (!fileIds.every((fileId) => found.some((file) => file.fileId === fileId))) return null;
+  return [...owned, ...sent];
+};
+
+export const loadedFilesOf = async (found: StoredRequestFile[]): Promise<Map<string, RequestFileDocument>> => {
   const loaded = await Promise.all(found.map(withData));
   return new Map(loaded.map((file) => [file.fileId, file]));
+};
+
+export const uploadedFilesOf = async (
+  owner: string | null,
+  fileIds: string[],
+): Promise<Map<string, RequestFileDocument> | null> => {
+  const found = await foundFilesOf(owner, fileIds);
+  if (!fileIds.every((fileId) => found.some((file) => file.fileId === fileId))) return null;
+  return loadedFilesOf(found);
+};
+
+export const fileHashesOf = async (fileIds: string[]): Promise<Map<string, string>> => {
+  if (!fileIds.length) return new Map();
+  const files = await RequestFileModel.find({ fileId: trusted({ $in: fileIds }) }).lean<StoredRequestFile[]>();
+  return new Map(files.map((file) => [file.fileId, file.sha256]));
 };
 
 export const uploadedChatFiles = async (owner: string | null, fileIds: string[]): Promise<ChatFileInput[]> => {

@@ -3,7 +3,7 @@ import { HttpStatus, UTM_SOURCE_MAX, type UtmSignInBody, type UtmVisitBody, type
 import { ERROR_MESSAGES, UTM_ERRORS, UTM_EVENT, UTM_VISIT_ID_PATTERN } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { rejectOverCap, utmVisitCapReached } from '@/middlewares/rateLimit';
-import { callerOf } from '@/middlewares/requireSession';
+import { callerEmailOf } from '@/middlewares/requireSession';
 import { UtmEventModel } from '@/models';
 import { attachUtmVisit, recordUtmVisit } from '@/services/utm/utm';
 import type { UtmEvent, UtmSourceRow } from '@/types';
@@ -38,11 +38,11 @@ export const attachUtmSignIn = async (req: Request, res: Response) => {
   const { visitId } = (req.body ?? {}) as Partial<Record<keyof UtmSignInBody, unknown>>;
   if (typeof visitId !== 'string' || !UTM_VISIT_ID_PATTERN.test(visitId))
     return res.status(HttpStatus.BadRequest).json({ error: UTM_ERRORS.invalidVisit });
-  const caller = await callerOf(req);
-  if (!caller?.email) return res.status(HttpStatus.Unauthorized).json({ error: ERROR_MESSAGES.signInRequired });
+  const email = await callerEmailOf(req);
+  if (!email) return res.status(HttpStatus.Unauthorized).json({ error: ERROR_MESSAGES.signInRequired });
 
   try {
-    if (!(await attachUtmVisit(caller.email, visitId)))
+    if (!(await attachUtmVisit(email, visitId)))
       return res.status(HttpStatus.NotFound).json({ error: UTM_ERRORS.invalidVisit });
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch (error) {

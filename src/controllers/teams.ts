@@ -28,6 +28,7 @@ import {
   pendingInvitesFor,
   resendInvite,
   resendThrottle,
+  undeliverableInvite,
 } from '@/services/teams/invites';
 import {
   cleanTeamName,
@@ -155,6 +156,8 @@ export const inviteToTeam = async (req: Request, res: Response) => {
     if (!caller) return undefined;
     const invites = cleanInvites(req.body?.invites);
     if (typeof invites === 'string') return res.status(HttpStatus.BadRequest).json({ error: invites });
+    const unreachable = await undeliverableInvite(invites);
+    if (unreachable) return res.status(HttpStatus.BadRequest).json({ error: unreachable });
     const throttled = await inviteThrottle(caller.team.teamId, invites.length);
     if (throttled) return res.status(HttpStatus.TooManyRequests).json({ error: throttled });
     const refusal = await inviteRefusal(caller.team.teamId, invites);

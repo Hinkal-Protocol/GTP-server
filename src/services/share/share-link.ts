@@ -1,4 +1,4 @@
-import type { AnswerShareLink } from '@gtp/shared';
+import type { AnswerSharePost } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { deleteShareImage, saveShareImage, shareImageUrl } from '@/API';
 import { SHARE_LINES_MAX_TRIES } from '@/constants';
@@ -68,16 +68,16 @@ const saveImage = async (requestId: string, questionId: string, redraw: boolean)
   return modifiedCount ? name : null;
 };
 
-export const shareLinkFor = async (request: SharedRequest, question: QuestionRecord): Promise<AnswerShareLink> => {
+export const shareLinkOf = ({ requestId }: Pick<RequestDocument, 'requestId'>, question: QuestionRecord): string =>
+  question.shareCode ? shareUrl(question.shareCode) : answerResultUrl(requestId, question.questionId);
+
+export const sharePostFor = async (request: SharedRequest, question: QuestionRecord): Promise<AnswerSharePost> => {
   const { line, written } = await savedLineOf(request, question);
   const image = await saveImage(request.requestId, question.questionId, written).catch((error: unknown) => {
     Logger.error('saving the share image failed:', error);
     return null;
   });
-  const link = question.shareCode
-    ? shareUrl(question.shareCode)
-    : answerResultUrl(request.requestId, question.questionId);
-  return { link, line, image: image && shareImageUrl(image) };
+  return { line, image: image && shareImageUrl(image) };
 };
 
 export const isShared = (question: QuestionRecord): boolean => question.isPublic && Boolean(question.artifact);

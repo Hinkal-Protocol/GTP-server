@@ -6,7 +6,6 @@ import type { User } from './user.types';
 
 export interface SessionResponse {
   user: User | null;
-  guestAccess?: boolean;
   expiredSessions?: boolean;
 }
 
@@ -116,8 +115,14 @@ export type UnderstoodMessage = (
       more?: number;
       ideaFiles?: Record<string, string[]>;
     }
-  | { intent: typeof MESSAGE_INTENT.help; answer: string }
-  | { intent: typeof MESSAGE_INTENT.action; action: ChatAction; answer: string; also?: UnderstoodQuestion }
+  | { intent: typeof MESSAGE_INTENT.help; answer: string; asksEmail?: boolean }
+  | {
+      intent: typeof MESSAGE_INTENT.action;
+      action: ChatAction;
+      more?: ChatAction[];
+      answer: string;
+      also?: UnderstoodQuestion;
+    }
   | { intent: typeof MESSAGE_INTENT.offTopic; answer?: string }
 ) & { recipient?: string; others?: string[]; language?: string; unreachable?: string; blocked?: string[] };
 
@@ -254,6 +259,7 @@ export interface RequestProgress {
   decidedAt: string | null;
   cancelledAt: string | null;
   checkBlocked: boolean;
+  checkUnblocked: boolean;
   undelivered: boolean;
   deliveryDelayed: boolean;
 }

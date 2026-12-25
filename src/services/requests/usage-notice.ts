@@ -1,14 +1,39 @@
-import { REQUEST_STATUS } from '@gtp/shared';
+import { CHECK_STATE, QUESTION_DECISION, REQUEST_STATUS } from '@gtp/shared';
 import { trusted } from 'mongoose';
-import { USAGE_NOTICE_EVERY_MS } from '@/constants';
+import { CHECK_STALE_MS, USAGE_NOTICE_EVERY_MS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
 import { peekBalance } from '@/services/usage/balances';
 import { canStartCheck, isTeamPayer, teamIdOfPayer } from '@/services/usage/spend';
 import type { RequestDocument } from '@/types';
 import { touched } from './activity';
-import { checkNeedRequests, checkNeedsOf } from './invite';
+import { acceptedQuestions, checkNeedRequests, checkNeedsOf } from './invite';
 import { sendUsageBackEmail, sendUsageBlockedEmail } from './notifications';
+
+export const sendDueUsageNotice = async (requestId: string): Promise<void> => {
+  try {
+    const now = new Date();
+    const liveCheck = {
+      decision: QUESTION_DECISION.accepted,
+      'check.state': CHECK_STATE.running,
+      'check.aliveAt': { $gte: new Date(now.getTime() - CHECK_STALE_MS) },
+    };
+    const due = await RequestModel.findOneAndUpdate(
+      { requestId, usageNoticeDue: true, questions: trusted({ $not: { $elemMatch: liveCheck } }) },
+      { $set: { usageNoticeDue: false } },
+      { new: true },
+    ).lean<RequestDocument>();
+    if (!due || acceptedQuestions(due).every((question) => question.artifact)) return;
+    const found = await RequestModel.findOneAndUpdate(
+      { requestId, usageNoticeAt: trusted({ $not: { $gte: new Date(now.getTime() - USAGE_NOTICE_EVERY_MS) } }) },
+      { $set: { usageNoticeAt: now } },
+      { new: true },
+    ).lean<RequestDocument>();
+    if (found) await sendUsageBlockedEmail(found);
+  } catch (error) {
+    Logger.error('sending the usage notice failed:', error);
+  }
+};
 
 export const noteCheckBlockedForUsage = async (requestId: string): Promise<void> => {
   try {
@@ -18,12 +43,8 @@ export const noteCheckBlockedForUsage = async (requestId: string): Promise<void>
       { requestId, checkUnblockedAt: trusted({ $ne: null }) },
       { $set: { checkUnblockedAt: null, ...touched() } },
     );
-    const found = await RequestModel.findOneAndUpdate(
-      { requestId, usageNoticeAt: trusted({ $not: { $gte: new Date(now.getTime() - USAGE_NOTICE_EVERY_MS) } }) },
-      { $set: { usageNoticeAt: now } },
-      { new: true },
-    ).lean<RequestDocument>();
-    if (found) await sendUsageBlockedEmail(found);
+    await RequestModel.updateOne({ requestId }, { $set: { usageNoticeDue: true } });
+    await sendDueUsageNotice(requestId);
   } catch (error) {
     Logger.error('noting a check blocked for usage failed:', error);
   }

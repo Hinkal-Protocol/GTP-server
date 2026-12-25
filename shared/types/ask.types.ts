@@ -26,7 +26,14 @@ export enum WordingPick {
 export type AskContent =
   | { type: 'said'; text: string; lines?: string[]; files?: ChatFile[] }
   | { type: 'reply'; text: string; list?: string[]; note?: string; gone?: string[]; generated?: boolean }
-  | { type: 'suggestion'; questionId: string; asked: string; text: string; sharpened: SharpenedQuestion }
+  | {
+      type: 'suggestion';
+      questionId: string;
+      asked: string;
+      text: string;
+      sharpened: SharpenedQuestion;
+      picked?: WordingPick;
+    }
   | { type: 'offTopic'; text?: string }
   | { type: 'split'; parts: string[]; clear: number }
   | { type: 'ideas'; lead: string; ideas: string[]; files?: Record<string, ChatFile[]> }
@@ -40,6 +47,7 @@ export type AskContent =
       confirm?: boolean;
       checking?: boolean;
       blocked?: boolean;
+      explained?: boolean;
       same?: boolean;
       over?: number;
       removed?: string[];
@@ -51,6 +59,7 @@ export interface AskCancelTarget {
   requestId: string;
   questionId: string;
   question: string;
+  label?: string;
 }
 
 export interface AskChatMessage {
@@ -69,18 +78,20 @@ export interface AskQuestion {
   files?: ChatFile[];
 }
 
+export interface AskDroppedQuestion extends AskQuestion {
+  position?: number;
+}
+
 export interface AskDraftQuestion extends AskQuestion {
   typed?: string;
   sharpened?: SharpenedQuestion;
+  batch?: string;
+  announced?: boolean;
 }
 
 export interface AskWork {
   parts: AskDraftQuestion[];
-  split: boolean;
-  source?: AskDraftQuestion;
-  picks: Record<string, WordingPick>;
   at: number;
-  announced?: boolean;
 }
 
 export interface AskRecipient {
@@ -114,7 +125,7 @@ export interface AskChatState {
   questions: AskQuestion[];
   work: AskWork | null;
   recipients: AskRecipients;
-  dropped: AskQuestion[];
+  dropped: AskDroppedQuestion[];
   ideas: AskIdeasOffer | null;
   cancelOffer: { messageId: string; targets: AskCancelTarget[]; confirmed?: boolean } | null;
   reading: AskUnread | null;

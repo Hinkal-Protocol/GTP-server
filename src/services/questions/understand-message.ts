@@ -27,6 +27,7 @@ import {
   FILE_UNREADABLE_ANSWER,
   GEMINI_MODEL,
   HELP_ANSWER_MAX_LENGTH,
+  LONE_ACTIONS,
   UNDERSTAND_CHAT_INTENT,
   UNDERSTAND_FAILED_ANSWER,
   UNDERSTAND_IDEAS_MAX,
@@ -49,6 +50,7 @@ interface UnderstandReply {
   question_files?: unknown;
   answer?: unknown;
   action?: unknown;
+  more_actions?: unknown;
   recipient?: unknown;
   others?: unknown;
   aboutAsker?: unknown;
@@ -112,14 +114,6 @@ const lines = (value: unknown): string => {
     .trim();
 };
 
-const listedQuestions = (message: string): string[] =>
-  lines(message)
-    .split('\n')
-    .filter((line) => LIST_ITEM.test(line))
-    .map((line) => line.replace(LIST_ITEM, '').trim())
-    .filter((item) => item && item.length <= QUESTION_MAX_LENGTH)
-    .slice(0, IDEAS_QUEUE_MAX);
-
 const comparable = (value: string): string =>
   value
     .toLowerCase()
@@ -154,12 +148,16 @@ const loose = (value: string): string => value.toLowerCase().replace(/[‘’]/g
 const extendsAsked = (said: string, idea: string): boolean =>
   [...idea.matchAll(CLAUSE_BREAK)].some((match) => said.includes(`${loose(idea.slice(0, match.index))}?`));
 
-const freshIdeas = (ideas: unknown, { history }: MessageContext): string[] => {
+const freshIdeas = (
+  ideas: unknown,
+  { history }: MessageContext,
+  aboutNewFile: (idea: string) => boolean = () => false,
+): string[] => {
   const seen = inHistory(history);
   const said = loose(history.map((turn) => turn.text).join(' '));
   return (Array.isArray(ideas) ? ideas : [])
     .map(text)
-    .filter((idea) => idea && !seen(idea) && !extendsAsked(said, idea))
+    .filter((idea) => idea && (aboutNewFile(idea) || (!seen(idea) && !extendsAsked(said, idea))))
     .slice(0, UNDERSTAND_IDEAS_MAX);
 };
 
@@ -280,10 +278,19 @@ const recipientOf = (value: unknown, { message }: MessageContext): string => {
   return EMAIL_PATTERN.test(email) && message.toLowerCase().includes(email) ? email : '';
 };
 
-const recipientsOf = ({ recipient, others, action }: UnderstandReply, context: MessageContext): string[] => {
-  const { kind, email } = (action ?? {}) as ActionReply;
-  const named = [email, recipient, ...(Array.isArray(others) ? others : [])];
-  const picksPeople = kind === CHAT_ACTION.subject || named.some((value) => recipientOf(value, context));
+const actionsOf = ({ action, more_actions: more }: UnderstandReply): ActionReply[] =>
+  [action, ...(Array.isArray(more) ? more : [])].map((value) => (value ?? {}) as ActionReply);
+
+const readAction = (raw: ActionReply, context: MessageContext): { raw: ActionReply; action: ChatAction }[] => {
+  const action = chatAction(raw, context);
+  return action ? [{ raw, action }] : [];
+};
+
+const recipientsOf = (reply: UnderstandReply, context: MessageContext): string[] => {
+  const { recipient, others } = reply;
+  const subject = actionsOf(reply).find(({ kind }) => kind === CHAT_ACTION.subject);
+  const named = [subject?.email, recipient, ...(Array.isArray(others) ? others : [])];
+  const picksPeople = Boolean(subject) || named.some((value) => recipientOf(value, context));
   const earlier = [...context.history.slice(-1), ...context.history.filter(({ from }) => from === 'asker')];
   const turns = [...(picksPeople ? earlier.map((turn) => turn.text) : []), context.message];
   const message = turns.join('\n').toLowerCase();
@@ -328,7 +335,7 @@ const withoutAddresses = async (question: string, addresses: string[]): Promise<
       json: true,
     });
     const parsed = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as UnderstandReply;
-    const written = text(parsed.question);
+    const written = lines(parsed.question);
     return written && !named.some((address) => written.toLowerCase().includes(address)) ? written : question;
   } catch (error) {
     Logger.error('Taking the address out of a question failed:', error);
@@ -347,7 +354,7 @@ const alsoAsked = async (
   if (named.some((question) => comparable(question) === comparable(typed))) return null;
   const written = await withoutAddresses(typed, addresses);
   const sharpened = await sharpenQuestion(written, []);
-  return sharpened.kind === SHARPEN_KIND.offTopic ? null : { question: written, sharpened };
+  return sharpened.kind === SHARPEN_KIND.offTopic ? null : { question: text(written), sharpened };
 };
 
 const classify = async (context: MessageContext): Promise<UnderstandReply | null> => {
@@ -391,6 +398,7 @@ const situationIdeas = async (
 
 const ideasFromFiles = async (
   context: MessageContext,
+  attached: ChatFileInput[] = context.files,
 ): Promise<{ understood: UnderstoodMessage; recipients?: string[]; language?: string }> => {
   if (!context.files.some(isReadableFile)) {
     return { understood: { intent: MESSAGE_INTENT.help, answer: FILE_TYPE_UNREADABLE_ANSWER } };
@@ -423,7 +431,9 @@ const ideasFromFiles = async (
       ownQuestion &&
       !comparable(context.message).includes(comparable(proposed)) &&
       !inHistory(context.history)(proposed);
-    const question = (typed ? ownQuestion : proposed).slice(0, QUESTION_MAX_LENGTH);
+    const cleaned = typed ? text((await withoutAddresses(context.message, recipients)).replace(EMAIL_ADDRESS, '')) : '';
+    const own = cleaned && ownWords(cleaned, context) ? cleaned : ownQuestion;
+    const question = (typed ? own : proposed).slice(0, QUESTION_MAX_LENGTH);
     const known = attachedFilesOf([...context.files, ...earlier].filter(isReadableFile).map((file) => file.name));
     const named = known(parsed.question_files);
     const files = named.length > 0 ? named : known(context.files.map((file) => file.name));
@@ -443,10 +453,15 @@ const ideasFromFiles = async (
           : { intent: MESSAGE_INTENT.question, question, sharpened, files };
       return { understood, recipients, language };
     }
-    const fresh = freshIdeas(ideas, context);
+    const newNames = attached
+      .filter((file) => !earlier.some((shared) => shared.data === file.data))
+      .map((file) => file.name);
+    const namesNewFile = (names: string[] = []): boolean => names.some((name) => newNames.includes(name));
+    const namedFiles = ideaFilesOf(parsed, known);
+    const fresh = freshIdeas(ideas, context, (idea) => namesNewFile(namedFiles[idea]));
     const checkable = await checked;
-    const whole = checkable ? freshIdeas([question], context) : [];
-    const ideaFiles = { ...ideaFilesOf(parsed, known), ...(whole[0] && { [whole[0]]: files }) };
+    const whole = checkable ? freshIdeas([question], context, () => namesNewFile(files)) : [];
+    const ideaFiles = { ...namedFiles, ...(whole[0] && { [whole[0]]: files }) };
     if (fresh.length > 0 || whole.length > 0) {
       const understood = await situationReply(parsed, fresh, language, { first: whole, ideaFiles });
       return { understood, recipients, language };
@@ -484,15 +499,30 @@ const replyTo = async (
   if (reply?.intent === MESSAGE_INTENT.offTopic) return { intent: MESSAGE_INTENT.offTopic, ...(answer && { answer }) };
 
   if (reply?.intent === MESSAGE_INTENT.action) {
-    const action = chatAction(reply.action, context);
-    if (action) {
-      const also = await alsoAsked(reply.action, action, recipientsOf(reply, context));
-      return { intent: MESSAGE_INTENT.action, action, answer, ...(also && { also }) };
+    const read = actionsOf(reply).flatMap((raw) => readAction(raw, context));
+    const changes = read.filter(({ action }) => !LONE_ACTIONS.includes(action.kind));
+    const kept = read.length > 1 && changes.length > 0 ? changes : read.slice(0, 1);
+    const [lead, ...rest] = kept;
+    if (lead) {
+      const { raw, action } = lead;
+      const also = await alsoAsked(raw, action, recipientsOf(reply, context));
+      return {
+        intent: MESSAGE_INTENT.action,
+        action,
+        answer,
+        ...(rest.length > 0 && { more: rest.map((later) => later.action) }),
+        ...(also && { also }),
+      };
     }
     const { kind, name } = (reply.action ?? {}) as ActionReply;
     if (kind === CHAT_ACTION.subject) {
       const first = text(name).split(/\s+/)[0];
-      return first ? fixedReply(language, 'emailNeededNamed', { name: first }) : fixedReply(language, 'emailNeeded');
+      const { emailNeeded, emailNeededNamed } = await copyIn(language);
+      return {
+        intent: MESSAGE_INTENT.help,
+        answer: first ? fillCopy(emailNeededNamed, { name: first }) : emailNeeded,
+        asksEmail: true,
+      };
     }
     const written = writtenQuestion(reply.action, context);
     if (!written) return fixedReply(language, 'actionUnclear');
@@ -512,16 +542,12 @@ const replyTo = async (
     if (Array.isArray(reply.ideas) && reply.ideas.length > 0) return fixedReply(language, 'ideasExhausted');
   }
 
-  const asked = text(reply?.question);
-  const written = asked && ownWords(asked, context) ? asked : text(context.message);
-  const listed = written.length > QUESTION_MAX_LENGTH ? listedQuestions(context.message) : [];
-  if (listed.length > 1)
-    return { intent: MESSAGE_INTENT.situation, lead: (await copyIn(language)).listedLead, ideas: listed };
-  // A pasted CV or long text is not a question; ask for one instead of showing a card the asker can't confirm.
-  if (written.length > QUESTION_MAX_LENGTH) return fixedReply(language, 'longMessage');
+  const asked = lines(reply?.question);
+  const written = asked && ownWords(asked, context) ? asked : lines(context.message);
   const files = sharedFilesOf(reply?.files, context);
-  const question = await withoutAddresses(written, reply ? recipientsOf(reply, context) : []);
-  const sharpened = await sharpenQuestion(question, files);
+  const kept = await withoutAddresses(written, reply ? recipientsOf(reply, context) : []);
+  const question = text(kept);
+  const sharpened = await sharpenQuestion(kept, files);
   // An off-topic question would wait for an edit that never comes, so it gets the off-topic reply instead.
   if (sharpened.kind === SHARPEN_KIND.offTopic) return { intent: MESSAGE_INTENT.offTopic };
   return { intent: MESSAGE_INTENT.question, question, sharpened, ...(files.length > 0 && { files }) };
@@ -534,10 +560,9 @@ const withRecipient = async (
   askerEmail: string | null,
   recipients: string[] = [],
 ): Promise<UnderstoodMessage> => {
-  const picked =
-    understood.intent === MESSAGE_INTENT.action && understood.action.kind === CHAT_ACTION.subject
-      ? understood.action.email
-      : '';
+  const actions = understood.intent === MESSAGE_INTENT.action ? [understood.action, ...(understood.more ?? [])] : [];
+  const subject = actions.find((action) => action.kind === CHAT_ACTION.subject);
+  const picked = subject?.kind === CHAT_ACTION.subject ? subject.email : '';
   const [listed = ''] = recipients;
   const named = [...new Set([...recipients, picked].filter(Boolean))];
   const refusals = await Promise.all(named.map((email) => recipientRefusal(email, askerEmail)));
@@ -558,9 +583,15 @@ const withRecipient = async (
     understood.intent === MESSAGE_INTENT.help &&
     named.some((email, index) => reasons[index] && understood.answer.includes(email.split('@')[1]));
   const recipient = listed ? first : '';
+  const repicked = (action: ChatAction): ChatAction =>
+    action === subject ? { kind: CHAT_ACTION.subject, email: first } : action;
   const kept =
     understood.intent === MESSAGE_INTENT.action && picked && picked !== first
-      ? { ...understood, action: { kind: CHAT_ACTION.subject, email: first } }
+      ? {
+          ...understood,
+          action: repicked(understood.action),
+          ...(understood.more && { more: understood.more.map(repicked) }),
+        }
       : understood;
   return {
     ...kept,
@@ -590,7 +621,7 @@ export const understandMessage = async (
     return { understood: { intent: MESSAGE_INTENT.help, answer: UNDERSTAND_FAILED_ANSWER }, aboutAsker: false };
   const shared = reply.intent === MESSAGE_INTENT.situation ? await loadShared() : [];
   if (shared.length > 0) {
-    const fromFiles = await ideasFromFiles({ ...context, files: shared, shared: [] });
+    const fromFiles = await ideasFromFiles({ ...context, files: shared, shared: [] }, []);
     if (fromFiles.understood.intent !== MESSAGE_INTENT.help) {
       return {
         understood: {

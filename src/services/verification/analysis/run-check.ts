@@ -18,7 +18,8 @@ import {
   releaseIfIdle,
 } from '../../requests/check-state';
 import { sendAskerEmail, sendCheckDoneEmail } from '../../requests/notifications';
-import { noteCheckBlockedForUsage } from '../../requests/usage-notice';
+import { askerOf } from '../../requests/team-access';
+import { noteCheckBlockedForUsage, sendDueUsageNotice } from '../../requests/usage-notice';
 
 import { recordUtmActivity } from '../../utm/utm';
 import { saveMemo } from '../memory/memo';
@@ -34,9 +35,13 @@ const runAnalysis = async (
   sealed: SealedEvidence,
   googleSub: string,
   unread: EvidenceSourceId[],
+  reached: { stage: CheckStage | null },
 ): Promise<AnalyzeResponse> => {
   if (!isCommitted(found)) throw new Error(REQUEST_ERRORS.commitBeforeAnswer);
-  const onStage = (stage: CheckStage) => markCheckStage(found.requestId, question.questionId, stage);
+  const onStage = (stage: CheckStage) => {
+    reached.stage = stage;
+    return markCheckStage(found.requestId, question.questionId, stage);
+  };
 
   await onStage(CHECK_STAGE.verifying);
   const store = await openSealed(sealed, {
@@ -57,7 +62,7 @@ const runAnalysis = async (
     accountName: checker?.displayName,
     predicate: question.predicate,
     sources: evidence.sources,
-    asker: { email: found.requesterEmail, name: found.requesterName },
+    asker: askerOf(found, question),
     prior,
     purpose: found.purpose ?? '',
     claims: question.document?.claims ?? [],
@@ -136,9 +141,11 @@ export const runCheck = async (
     markCheckAlive(found.requestId, question.questionId, runId).catch(() => {});
     renewCheckHold().catch(() => {});
   }, CHECK_HEARTBEAT_MS);
+  const reached: { stage: CheckStage | null } = { stage: null };
   try {
-    return await runAnalysis(found, question, sealed, googleSub, unread);
+    return await runAnalysis(found, question, sealed, googleSub, unread, reached);
   } catch (error) {
+    Logger.error(`check failed at ${reached.stage ?? 'start'}: ${error instanceof Error ? error.name : typeof error}`);
     const message = failureMessageOf(error);
     await markCheckFailed(found.requestId, question.questionId, message);
     if (error instanceof CheckHoldError) await noteCheckNeed(found.requestId, question.questionId, error.neededUsd);
@@ -147,6 +154,7 @@ export const runCheck = async (
   } finally {
     clearInterval(alive);
     await releaseCheckHold();
+    await sendDueUsageNotice(found.requestId);
   }
 };
 

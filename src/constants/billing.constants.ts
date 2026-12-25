@@ -21,7 +21,7 @@ export const PAYG_METER_EVENT = 'gtp_payg_usage';
 export const PAYG_MARKUP = 2.5;
 // Usage past every wallet is owed at this rate whatever the plan, and each wallet pays it at its own rate
 export const OVER_USD_RATE = 2.5;
-export const INCLUDED_USAGE_WALLETS: UsageWallet[] = ['carried', 'monthly', 'gifted', 'free'];
+export const INCLUDED_USAGE_WALLETS: UsageWallet[] = ['monthly', 'gifted', 'free'];
 export const USAGE_WALLETS: UsageWallet[] = [...INCLUDED_USAGE_WALLETS, 'payg'];
 export const PAYG_METER_DECIMALS = 6;
 export const PAYG_CANCELING = 'canceling';
@@ -30,8 +30,8 @@ export const PAYG_END_DELAY_SECONDS = PAYG_END_DELAY_MINUTES * 60;
 export const STRIPE_METER_EVENT_SENT = /already exists with identifier/;
 export const CENTS_PER_USD = 100;
 
-export const BILLING_INVOICES_SHOWN = 12;
 export const STRIPE_LIST_MAX = 100;
+export const STRIPE_AUTO_PAGING_MAX = 10_000;
 export const UNPAID_INVOICE_STATUSES = ['draft', 'open', 'uncollectible'] as const;
 
 export const STRIPE_WEBHOOK_PATH = `${BASE_URL.replace(/\/$/, '')}/billing/webhook`;
@@ -59,6 +59,11 @@ export const USAGE_GIFT_MAX_USD = 500;
 export const STRIPE_LIVE_KEY_PATTERN = /^(sk|rk)_live_/;
 export const BILLING_TESTERS_ONLY = !IS_PRODUCTION;
 
+export const PLAN_SWITCH_CLAIM_MS = 5 * 60 * 1000;
+export const PLAN_SWITCH_POLL_MS = 500;
+export const PLAN_SWITCH_POLL_TRIES = 40;
+export const PLAN_SWITCH_PRICE_SLACK_USD = 1;
+
 export const BILLING_ERRORS = {
   unknownKind: 'That plan doesn’t exist.',
   alreadySubscribed: 'You already have a plan. Change it from Manage plan.',
@@ -78,4 +83,15 @@ export const BILLING_ERRORS = {
   teamPaygCardNeeded: 'Add a card to the team’s plan first, from Manage in Settings, Billing.',
   paygUnpaid: 'Your last pay-as-you-go bill isn’t paid yet. Pay it to keep using pay as you go.',
   noCard: 'There’s no card to remove.',
+  noPlan: 'There’s no plan to cancel.',
+  planNotResumable: 'This plan has already ended. Choose a plan to start again.',
+  noPlanToSwitch: 'There’s no plan to switch from yet.',
+  samePlan: 'You’re already on that plan.',
+  teamPlanSwitch: 'The Team plan is bought separately, from its own checkout.',
+  switchAlreadyScheduled: 'That switch is already set for the end of this month. To undo it, open Manage plan.',
+  switchWhilePlanEnds: 'Your plan is set to end, so it can’t be switched.',
+  switchWhileRenewalDue:
+    'Your plan’s renewal isn’t paid yet, so it can’t be switched. If it renewed in the last hour, try again soon. Otherwise, pay it from Manage plan.',
+  switchPriceRose: 'The price went up because more usage was spent. Check the new price and confirm again.',
+  switchInProgress: 'Your plan is already being switched. Try again in a moment.',
 } as const;

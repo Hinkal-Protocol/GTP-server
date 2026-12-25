@@ -11,7 +11,6 @@ const accountSchema = new Schema<AccountDocument>(
     displayName: { type: String, default: '' },
     avatarUrl: { type: String, default: null },
     signedOutAt: { type: Date, default: null },
-    accessGrantedAt: { type: Date, default: null },
     askerProfile: { ...encryptedString, default: '' },
     character: {
       type: new Schema({ shape: Number, colour: Number, face: Number }, { _id: false }),

@@ -2,7 +2,6 @@ export enum BlogKind {
   CustomerStories = 'Customer stories',
   Explainers = 'Explainers',
   Guides = 'Guides',
-  Company = 'Company',
 }
 
 export enum BlogLogo {
@@ -114,6 +113,7 @@ export interface BlogPostSummary {
   summary: string;
   kind: BlogKind;
   publishedAt: string;
+  updatedAt: string;
   cover: BlogImage;
   logo: BlogLogo | null;
 }
@@ -131,7 +131,7 @@ export interface BlogPost extends BlogPostSummary, BlogPostContent {
   more: BlogPostSummary[];
 }
 
-export interface BlogPostInput extends Omit<BlogPostSummary, 'publishedAt'>, BlogPostContent {
+export interface BlogPostInput extends Omit<BlogPostSummary, 'publishedAt' | 'updatedAt'>, BlogPostContent {
   publishedAt: string;
   published: boolean;
 }

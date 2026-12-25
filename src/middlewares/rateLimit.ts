@@ -13,9 +13,6 @@ import {
   ENTERPRISE_TOTAL_LIMIT,
   ENTERPRISE_TOTAL_WINDOW_MS,
   ENTERPRISE_TRACKED_ADDRESSES,
-  INVITE_LIMIT,
-  INVITE_TRACKED_USERS,
-  INVITE_WINDOW_MS,
   QUESTION_AI_LIMIT,
   QUESTION_AI_TRACKED_CALLERS,
   QUESTION_AI_WINDOW_MS,
@@ -23,9 +20,6 @@ import {
   UTM_VISIT_LIMIT,
   UTM_VISIT_TRACKED_ADDRESSES,
   UTM_VISIT_WINDOW_MS,
-  WAITLIST_LIMIT,
-  WAITLIST_TRACKED_ADDRESSES,
-  WAITLIST_WINDOW_MS,
 } from '@/constants';
 import { sessionFromRequest } from './requireSession';
 
@@ -50,10 +44,6 @@ const addressCap = (limit: number, windowMs: number, tracked: number) => {
   const reached = keyedCap(limit, windowMs, tracked);
   return (req: Request): boolean => reached(addressOf(req));
 };
-
-export const inviteCapReached = keyedCap(INVITE_LIMIT, INVITE_WINDOW_MS, INVITE_TRACKED_USERS);
-
-export const waitlistCapReached = addressCap(WAITLIST_LIMIT, WAITLIST_WINDOW_MS, WAITLIST_TRACKED_ADDRESSES);
 
 export const utmVisitCapReached = addressCap(UTM_VISIT_LIMIT, UTM_VISIT_WINDOW_MS, UTM_VISIT_TRACKED_ADDRESSES);
 

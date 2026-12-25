@@ -40,6 +40,50 @@ export const SLACK_SUBJECT_MENTION = '@SUBJECT';
 export const SLACK_PERSON_PREFIX = 'slack:';
 export const SLACK_PARTICIPANT_TITLE = /^[^()<>]+ \(([^()<>]+)\) <[^<>]+>$/;
 export const SLACK_PEOPLE_METHOD = 'users.info';
+export const SLACK_FILE_INFO_METHOD = 'files.info';
+export const SLACK_FILE_SEARCH_METHOD = 'search.files';
+export const SLACK_FILE_SHARE = 'file_share';
+export const SLACK_FILE_CHECK_INFO = 'check_file_info';
+export const SLACK_FILES_HOST = 'files.slack.com';
+export const SLACK_FILES_ORIGIN_HOST = 'files-origin.slack.com';
+export const SLACK_FILE_LABEL = '[File shared in this message:';
+export const SLACK_FILE_EXTENSION = /\.([a-z][a-z0-9]{1,4})$/i;
+export const SLACK_FILE_WORD_PREFIX_MIN = 3;
+export const SLACK_FILE_IMAGE_THUMBS = [
+  'thumb_1024',
+  'thumb_960',
+  'thumb_800',
+  'thumb_720',
+  'thumb_480',
+  'thumb_360',
+] as const;
+export const SLACK_FILE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
+export const SLACK_FILE_MAX_BYTES = 1_000_000; // 1 MB
+export const SLACK_FILES_BYTES_MAX = 4_000_000; // 4 MB
+export const SLACK_FILES_MAX = 10;
+export const SLACK_FILE_FIELDS = [
+  'id',
+  'name',
+  'title',
+  'mimetype',
+  'filetype',
+  'pretty_type',
+  'size',
+  'mode',
+  'is_external',
+  'file_access',
+  'is_hidden_by_limit',
+  'url_private',
+  'url_private_download',
+  'user',
+  'created',
+  'channels',
+  'groups',
+  'ims',
+  'user_team',
+  'source_team',
+  ...SLACK_FILE_IMAGE_THUMBS,
+] as const;
 
 export const GITHUB_MAX_REPOSITORIES = 30;
 export const GITHUB_OWNED_REPOSITORIES_PATH = '/user/repos';

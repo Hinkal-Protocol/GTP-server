@@ -11,7 +11,10 @@ import type {
   GmailFilePart,
   GranolaMeetingNote,
   SlackConversation,
+  SlackFile,
   SlackPerson,
+  SlackSearchedFile,
+  SlackSharedFile,
 } from '@gtp/shared';
 
 export interface EvidenceProvenance {
@@ -73,6 +76,7 @@ export interface SenderProfile extends SenderSignals {
   mails: number;
   firstSeen: string;
   lastSeen: string;
+  months: Set<string>;
 }
 
 export type SenderList = Map<string, SenderProfile>;
@@ -83,6 +87,19 @@ export interface StatedRole {
   from: string;
   to: string;
   mails: number;
+}
+
+export interface Workplaces {
+  companies: (string | null)[];
+  subjectDomain: string;
+}
+
+export interface PersonRole {
+  title: string;
+  organization: string | null;
+  from: string | null;
+  to: string | null;
+  replaces?: string[];
 }
 
 export interface SenderView {
@@ -109,6 +126,7 @@ export interface RawEvidenceItem {
   file?: EvidenceFile;
   sender?: SenderSignals;
   recipient?: SenderSignals;
+  contacts?: SenderSignals[];
   participantDomains?: ParticipantDomain[];
   notAttended?: boolean;
   content: {
@@ -192,6 +210,11 @@ export interface EvidenceEvent {
   corroboration_count: number;
 }
 
+export interface SlackDownload {
+  url: string;
+  data: string;
+}
+
 export interface EvidenceStore {
   seen: Set<string>;
   selfNames: Set<string>;
@@ -224,6 +247,10 @@ export interface EvidenceStore {
     texts: Map<string, { text: string; user?: string }>;
     parentOf: Map<string, string>;
     people: Map<string, SlackPerson>;
+    files: Map<string, SlackSharedFile>;
+    fileInfos: Map<string, SlackFile>;
+    searchedFiles: Map<string, SlackSearchedFile>;
+    downloads: SlackDownload[];
   };
   granola: {
     touched: boolean;

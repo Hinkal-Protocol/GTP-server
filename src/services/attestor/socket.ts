@@ -6,7 +6,6 @@ import {
   ALLOWED_WEB_ORIGINS,
   type AttestorRequest,
   type AttestorResponse,
-  INVITATION_REQUIRED,
 } from '@gtp/shared';
 import cookieParser from 'cookie-parser';
 import type { Request, Response } from 'express';
@@ -38,14 +37,13 @@ const refuse = (socket: Duplex, status: string): void => {
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
 };
 
-// The same people who may start a proof session may attest: signed in, and let in when invitations are required.
+// The same people who may start a proof session may attest: signed in.
 const googleSubOf = async (req: IncomingMessage): Promise<string | null> => {
   readCookies(req as Request, {} as Response, () => undefined);
   const account = new URL(req.url ?? '/', 'http://localhost').searchParams.get(ACCOUNT_QUERY_PARAM);
   if (account) req.headers[ACCOUNT_HEADER] = account;
   const session = await sessionFromRequest(req as Request);
-  if (!session || (INVITATION_REQUIRED && !session.accessGrantedAt)) return null;
-  return session.googleSub;
+  return session?.googleSub ?? null;
 };
 
 const parseMessage = (data: RawData): AttestorRequest | null => {

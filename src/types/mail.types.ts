@@ -38,6 +38,7 @@ export interface EmailContent {
   quotes?: string[];
   closing?: string;
   cta?: EmailCta;
+  secondCta?: EmailCta;
   note?: string;
   warning?: string;
 }
@@ -45,10 +46,4 @@ export interface EmailContent {
 export interface RenderedEmail {
   html: string;
   text: string;
-}
-
-export interface AccessInviter {
-  name: string;
-  email: string;
-  picture: string | null;
 }

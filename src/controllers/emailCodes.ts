@@ -11,7 +11,6 @@ import { EMAIL_CODE_ERRORS, ERROR_MESSAGES, MILLISECONDS_PER_SECOND } from '@/co
 import { undeliverableReason } from '@/functions/mail';
 import { Logger } from '@/functions/utils';
 import { emailCodeCapReached, rejectOverCap } from '@/middlewares/rateLimit';
-import { grantAccessOnEmail } from '@/services/access/access';
 import { confirmEmailCode, issueEmailCode, verifiedEmailFrom, verifiedEmailToken } from '@/services/auth/email-code';
 
 const emailOf = (body: unknown): string => {
@@ -67,7 +66,6 @@ export const confirmEmail = async (req: Request, res: Response) => {
     if (outcome !== EMAIL_CODE_OUTCOME.verified) {
       return res.status(HttpStatus.BadRequest).json({ error: CONFIRM_ERRORS[outcome], code: outcome });
     }
-    await grantAccessOnEmail(req, res, email);
     return res.status(HttpStatus.Ok).json({ email, token: verifiedEmailToken(email) });
   } catch (error) {
     Logger.error('confirming an email code failed:', error);

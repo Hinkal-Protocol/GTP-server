@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createCanvas, ImageData } from '@napi-rs/canvas';
 import { renderAsync } from '@resvg/resvg-js';
 import satori from 'satori';
 import { sentencesOf, WEB_ORIGIN, withoutRefs } from '@gtp/shared';
 import {
   SHARE_ASSETS_DIR,
   SHARE_IMAGE_HEIGHT,
+  SHARE_IMAGE_JPEG_QUALITY,
   SHARE_IMAGE_WIDTH,
   SHARE_LINE_FONT_SIZES,
   SHARE_LINE_MAX_LINES,
@@ -151,5 +153,8 @@ export const drawShareImage = async (question: QuestionRecord): Promise<Buffer> 
     height: SHARE_IMAGE_HEIGHT,
     fonts: loaded.fonts,
   });
-  return (await renderAsync(svg)).asPng();
+  const { pixels, width, height } = await renderAsync(svg);
+  const canvas = createCanvas(width, height);
+  canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+  return canvas.encode('jpeg', SHARE_IMAGE_JPEG_QUALITY);
 };

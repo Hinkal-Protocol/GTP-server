@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { ERROR_MESSAGES, TEAM_ERRORS, USAGE_ERRORS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
+import { startScheduledPlan } from '@/services/billing/switch';
 import { checkChoiceFrom } from '@/services/requests/check-state';
 import { checkNeedRequests, checkNeedsOf } from '@/services/requests/invite';
 import { isSubjectOf } from '@/services/requests/requests';
@@ -10,7 +11,15 @@ import { noteCheckBlockedForUsage } from '@/services/requests/usage-notice';
 import { liveTeam, membershipOf } from '@/services/teams/teams';
 import { peekBalance } from '@/services/usage/balances';
 import { answererPays, chargeAnswerer, scopedPayerOf } from '@/services/usage/gemini-usage';
-import { canStartCheck, isIpPayer, isTeamPayer, planUsable, remainingUsd, teamPayer } from '@/services/usage/spend';
+import {
+  canStartCheck,
+  checkNeedUsd,
+  isIpPayer,
+  isTeamPayer,
+  planUsable,
+  remainingUsd,
+  teamPayer,
+} from '@/services/usage/spend';
 import type { AccountDocument } from '@/types';
 import { sessionFromRequest } from './requireSession';
 
@@ -19,13 +28,19 @@ interface Blocked {
   planEnded: boolean;
 }
 
+const blockOf = async (payer: string): Promise<Blocked | null> => {
+  const balance = await peekBalance(payer);
+  const now = new Date();
+  const planEnded = isTeamPayer(payer) && !planUsable(balance, now);
+  return !planEnded && remainingUsd(balance, now) > 0 ? null : { payer, planEnded };
+};
+
 const blockedPayer = async (req: Request): Promise<Blocked | null> => {
   try {
     const payer = await scopedPayerOf(req);
-    const balance = await peekBalance(payer);
-    const now = new Date();
-    const planEnded = isTeamPayer(payer) && !planUsable(balance, now);
-    return !planEnded && remainingUsd(balance, now) > 0 ? null : { payer, planEnded };
+    const blocked = await blockOf(payer);
+    if (!blocked || blocked.planEnded || !(await startScheduledPlan(payer))) return blocked;
+    return await blockOf(payer);
   } catch (error) {
     Logger.error('checking usage failed:', error);
     return null;
@@ -54,7 +69,10 @@ const blockedCheckPayer = async (req: Request): Promise<string | null> => {
     const payer = await scopedPayerOf(req);
     const [found] = await checkNeedRequests({ requestId: String(req.params.requestId) });
     const needs = found ? checkNeedsOf(found) : [];
-    return canStartCheck(await peekBalance(payer), new Date(), needs) ? null : payer;
+    const balance = await peekBalance(payer);
+    if (canStartCheck(balance, new Date(), needs)) return null;
+    const started = await startScheduledPlan(payer, checkNeedUsd(balance, new Date(), needs));
+    return started && canStartCheck(await peekBalance(payer), new Date(), needs) ? null : payer;
   } catch (error) {
     Logger.error('checking usage for a check failed:', error);
     return null;

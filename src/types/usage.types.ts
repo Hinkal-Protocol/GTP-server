@@ -18,9 +18,6 @@ export interface UsageBalanceDocument {
   periodEnd: Date | null;
   monthlyUsd: number;
   monthlyUsedUsd: number;
-  carriedPlan: string | null;
-  carriedUsd: number;
-  carriedUsedUsd: number;
   giftedUsd: number;
   giftedUsedUsd: number;
   freeUsd: number;
@@ -28,11 +25,15 @@ export interface UsageBalanceDocument {
   overUsd: number;
   buckets: UsageBucket[];
   holds: UsageHold[];
+  holdsRevision: number;
   tokensUsed: number;
   stripeCustomerId: string | null;
   subscriptionId: string | null;
   status: string | null;
   cancelsAt: Date | null;
+  scheduledPlan: string | null;
+  earlyStartTried: boolean;
+  switchClaimedUntil: Date | null;
   paygSubscriptionId: string | null;
   paygStatus: string | null;
   paygLimitUsd: number | null;
@@ -46,8 +47,6 @@ export interface UsageBalanceDocument {
   updatedAt: Date;
 }
 
-type CarriedField = 'carriedPlan' | 'carriedUsd' | 'carriedUsedUsd';
-
 type GiftedField = 'giftedUsd' | 'giftedUsedUsd';
 
 type PaygField =
@@ -59,19 +58,21 @@ type PaygField =
   | 'paygUsedUsd'
   | 'paygReportedUsd';
 
-type HoldField = 'holds';
+type HoldField = 'holds' | 'holdsRevision';
 
-export type CarriedUsage = Pick<UsageBalanceDocument, CarriedField>;
+type ScheduleField = 'scheduledPlan' | 'earlyStartTried' | 'switchClaimedUntil';
 
-export type StoredUsageBalance = Omit<UsageBalanceDocument, CarriedField | GiftedField | PaygField | HoldField> &
-  Partial<Pick<UsageBalanceDocument, CarriedField | GiftedField | PaygField | HoldField>>;
+type AddedField = GiftedField | PaygField | HoldField | ScheduleField;
+
+export type StoredUsageBalance = Omit<UsageBalanceDocument, AddedField> &
+  Partial<Pick<UsageBalanceDocument, AddedField>>;
 
 export type UsageSpend = Pick<
   UsageBalanceDocument,
-  'carriedUsedUsd' | 'monthlyUsedUsd' | 'giftedUsedUsd' | 'freeUsedUsd' | 'paygUsedUsd' | 'overUsd' | 'buckets'
+  'monthlyUsedUsd' | 'giftedUsedUsd' | 'freeUsedUsd' | 'paygUsedUsd' | 'overUsd' | 'buckets'
 >;
 
-export type UsageWallet = 'carried' | 'monthly' | 'gifted' | 'free' | 'payg';
+export type UsageWallet = 'monthly' | 'gifted' | 'free' | 'payg';
 
 export type UsageRooms = Record<UsageWallet, number>;
 

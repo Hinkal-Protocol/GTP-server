@@ -20,7 +20,6 @@ import type {
   TeamMemberStatus,
   TeamRole,
   VerificationArtifact,
-  WaitlistIntent,
 } from '@gtp/shared';
 import type { PersonCheckStatus, PublicProfile } from './evidence.types';
 import type { UtmEvent } from './utm.types';
@@ -73,6 +72,8 @@ export interface QuestionRecord {
   connected?: EvidenceSourceId[];
   relatedQuestionIds?: string[];
   addedAt?: Date | null;
+  askedByEmail?: string | null;
+  askedByName?: string | null;
   document?: QuestionDocumentRecord | null;
   shareLines?: ShareLinesRecord | null;
   shareLinesTries?: number;
@@ -122,6 +123,7 @@ export interface RequestDocument {
   questionUnseen: boolean;
   askerHiddenAt: Date | null;
   usageNoticeAt: Date | null;
+  usageNoticeDue: boolean;
   checkBlockedAt: Date | null;
   checkUnblockedAt: Date | null;
   undeliveredAt: Date | null;
@@ -140,29 +142,10 @@ export interface AccountDocument {
   displayName: string;
   avatarUrl: string | null;
   signedOutAt: Date | null;
-  accessGrantedAt: Date | null;
   askerProfile: string;
   character: CharacterLook | null;
   picture: string | null;
   createdAt: Date;
-}
-
-export interface AccessInviteDocument {
-  token: string;
-  createdBy: string | null;
-  holder: string | null;
-  usedBy: string | null;
-  usedByEmail: string | null;
-  usedAt: Date | null;
-  createdAt: Date;
-}
-
-export interface WaitlistDocument {
-  email: string;
-  createdAt: Date;
-  invitedAt: Date | null;
-  intent: WaitlistIntent | null;
-  intentNote: string;
 }
 
 export interface UtmEventDocument {

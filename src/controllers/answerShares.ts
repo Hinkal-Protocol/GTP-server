@@ -6,7 +6,6 @@ import { hmacText } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { RequestModel } from '@/models';
-import { grantAccessToEmail } from '@/services/access/access';
 import { isBlockedBy } from '@/services/blocked-emails/blocked-emails';
 import { touched } from '@/services/requests/activity';
 import { sendShareApprovedEmail, sendShareAskedEmail } from '@/services/requests/notifications';
@@ -130,10 +129,7 @@ export const decideAnswerShare = async (req: Request, res: Response) => {
     );
     const saved = updated && findQuestion(updated, question.questionId);
     if (!saved) return res.status(HttpStatus.NotFound).json({ error: REQUEST_ERRORS.shareNotFound });
-    if (newlyApproved) {
-      await grantAccessToEmail(email);
-      sendShareApprovedEmail(updated, saved, email);
-    }
+    if (newlyApproved) sendShareApprovedEmail(updated, saved, email);
     return res.status(HttpStatus.Ok).json(requestQuestionView(updated, saved, true));
   } catch (error) {
     Logger.error('deciding an answer share failed:', error);

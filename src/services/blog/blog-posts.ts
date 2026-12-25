@@ -17,7 +17,17 @@ import type { BlogPostDocument } from '@/types';
 
 type StoredPost = BlogPostDocument & { _id: unknown };
 
-const SUMMARY_FIELDS = { _id: 0, slug: 1, title: 1, summary: 1, kind: 1, publishedAt: 1, cover: 1, logo: 1 };
+const SUMMARY_FIELDS = {
+  _id: 0,
+  slug: 1,
+  title: 1,
+  summary: 1,
+  kind: 1,
+  publishedAt: 1,
+  updatedAt: 1,
+  cover: 1,
+  logo: 1,
+};
 
 const toSummary = (post: Pick<BlogPostDocument, keyof BlogPostSummary>): BlogPostSummary => ({
   slug: post.slug,
@@ -25,6 +35,7 @@ const toSummary = (post: Pick<BlogPostDocument, keyof BlogPostSummary>): BlogPos
   summary: post.summary,
   kind: post.kind as BlogKind,
   publishedAt: post.publishedAt.toISOString(),
+  updatedAt: post.updatedAt.toISOString(),
   cover: post.cover,
   logo: (post.logo as BlogLogo | null) ?? null,
 });
@@ -43,7 +54,6 @@ const toAdmin = (post: StoredPost): BlogPostAdmin => ({
   ...toContent(post),
   id: String(post._id),
   published: post.published,
-  updatedAt: post.updatedAt.toISOString(),
 });
 
 const toStored = (input: BlogPostInput) => ({ ...input, publishedAt: new Date(input.publishedAt) });

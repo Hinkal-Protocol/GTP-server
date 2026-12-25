@@ -1,4 +1,5 @@
 import type { Font } from 'satori';
+import type { QuestionRecord, RequestDocument } from './model.types';
 
 export type ShareStyle = Record<string, string | number>;
 
@@ -30,4 +31,9 @@ export interface AnswerPreview {
   description: string;
   image: string;
   imageAlt: string;
+}
+
+export interface OwnSharedAnswer {
+  request: RequestDocument;
+  question: QuestionRecord;
 }

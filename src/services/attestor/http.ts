@@ -86,7 +86,7 @@ const decodeChunked = (bytes: Buffer): Buffer => {
 
 interface AttestedResponse {
   status: number;
-  body: string;
+  body: Buffer;
 }
 
 // Exactly one complete, uncompressed response, and nothing after it.
@@ -121,5 +121,5 @@ export const readResponse = ({ data: bytes, closed }: ServerTraffic): AttestedRe
     body = rest;
   }
 
-  return { status: Number(status[1]), body: body.toString('utf8') };
+  return { status: Number(status[1]), body };
 };

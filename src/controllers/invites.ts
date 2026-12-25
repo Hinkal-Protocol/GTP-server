@@ -27,11 +27,6 @@ const bindSubject = async (
     return res.status(HttpStatus.Conflict).json({ error: INVITE_ERRORS.alreadySettled });
   }
 
-  if (!session.accessGrantedAt) {
-    session.accessGrantedAt = new Date();
-    await session.save();
-  }
-
   if (!isAccepted(found)) {
     found.subjectGoogleSub = session.googleSub;
     found.status = REQUEST_STATUS.accepted;

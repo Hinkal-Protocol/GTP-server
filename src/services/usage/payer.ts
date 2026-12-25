@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { callerOf, sessionFromRequest } from '@/middlewares/requireSession';
+import { callerEmailOf, sessionFromRequest } from '@/middlewares/requireSession';
 import { RequestModel } from '@/models';
 import type { RequestDocument } from '@/types';
 import { spaceTeamIdOf } from '@/services/teams/space';
@@ -15,8 +15,7 @@ const spacePayerOf = async (req: Request): Promise<string | null> => {
 export const callerPayerOf = async (req: Request): Promise<string> => {
   const spacePayer = await spacePayerOf(req);
   if (spacePayer) return spacePayer;
-  const caller = await callerOf(req);
-  return caller?.email?.toLowerCase() ?? ipPayer(req.ip ?? '');
+  return (await callerEmailOf(req))?.toLowerCase() ?? ipPayer(req.ip ?? '');
 };
 
 export const askerPayerOf = ({ teamId, requesterEmail }: Pick<RequestDocument, 'teamId' | 'requesterEmail'>) =>

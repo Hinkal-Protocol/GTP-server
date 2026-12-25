@@ -1,4 +1,3 @@
-export * from './access.constants';
 export * from './blocked-email.constants';
 export * from './chat-copy.constants';
 export * from './deployment.constants';
@@ -16,10 +15,10 @@ export * from './validation.constants';
 export * from './summary.constants';
 export * from './billing.constants';
 export * from './blog.constants';
-export * from './waitlist.constants';
 export * from './character.constants';
 export * from './team.constants';
 export * from './share.constants';
 export * from './name.constants';
 export * from './session.constants';
 export * from './utm.constants';
+export * from './page-heads.constants';
