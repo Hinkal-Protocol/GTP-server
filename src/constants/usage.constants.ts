@@ -21,7 +21,7 @@ export const OVERDRAFT_MAX_USD = 10;
 // A check's cost is estimated from the text extraction reads; tune these against gemini_usage
 export const CHECK_CHARS_PER_TOKEN = 3.6;
 export const CHECK_TOKENS_PER_FILE = 3000;
-export const CHECK_PROMPT_CACHED_SHARE = 0.8;
+export const CHECK_PROMPT_CACHED_SHARE = 0;
 export const CHECK_OUTPUT_PER_INPUT = 0.03;
 export const CHECK_OTHER_CALLS_USD = 0.25;
 export const CHECK_COST_FACTOR = 1.15;
@@ -39,6 +39,6 @@ export const USAGE_ERRORS = {
   askerHasUsage: 'The person who asked has usage again, so you can run the check now.',
 } as const;
 
-export const OVERDRAFT_FEATURES = ['policy', 'select', 'extract', 'memo', 'memory_prior'];
+export const OVERDRAFT_FEATURES = ['policy', 'select', 'extract', 'memo'];
 
 export const USAGE_NOTICE_EVERY_MS = MILLISECONDS_PER_DAY;

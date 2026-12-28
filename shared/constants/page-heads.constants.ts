@@ -1,10 +1,16 @@
+import { FREE_CHECKS, PLAN_PRICE_USD } from './billing.constants.ts';
+
 export const pageTitle = (name: string): string => `${name} · AskGTP`;
 
 export const PAGE_HEADS: Record<string, { title: string; description: string }> = {
+  '/': {
+    title: 'AskGTP · Global Trust Protocol',
+    description:
+      'AskGTP (Global Trust Protocol) lets you verify what you need to know about someone, without accessing their personal data.',
+  },
   '/pricing': {
     title: pageTitle('Pricing'),
-    description:
-      'Start with free checks, then pay as you go or choose a monthly plan for yourself or your team. Answering is free.',
+    description: `Start with about ${FREE_CHECKS} free checks, then pay as you go or choose Personal at $${PLAN_PRICE_USD.personal}, Pro at $${PLAN_PRICE_USD.pro} or Team at $${PLAN_PRICE_USD.team} a month. Answering is free.`,
   },
   '/enterprise': {
     title: pageTitle('Enterprise API access'),

@@ -70,7 +70,6 @@ export interface QuestionRecord {
   shares?: AnswerShareRecord[];
   memo?: string | null;
   connected?: EvidenceSourceId[];
-  relatedQuestionIds?: string[];
   addedAt?: Date | null;
   askedByEmail?: string | null;
   askedByName?: string | null;

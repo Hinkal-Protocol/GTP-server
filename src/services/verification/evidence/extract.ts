@@ -5,7 +5,9 @@ import {
   GRANOLA_TRANSCRIPT_TITLE,
   isSlackChannelLabel,
   mapWithConcurrency,
+  SLACK_GROUP_LABEL,
   SLACK_PERSON_PREFIX,
+  SLACK_PREVIEW_LABEL,
   SLACK_SUBJECT_MENTION,
   SLACK_THREAD_CONTEXT_LABEL,
 } from '@gtp/shared';
@@ -20,8 +22,8 @@ import type {
   RawEvidenceItem,
 } from '@/types';
 import { Gemini } from '@/API';
-import { addressOf, Logger, tallyOf } from '@/functions/utils';
-import { isOutOfUsage, scopedQuestionId } from '@/services/usage/gemini-usage';
+import { addressOf, Logger } from '@/functions/utils';
+import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import {
   ATTACHMENT_ID_MARK,
   BODY_MAX_LENGTH,
@@ -39,6 +41,7 @@ import {
   EXTRACTION_READ_DETAIL,
   extractionPrompt,
   GEMINI_MODEL,
+  GROUP_DOMAINS_SHOWN_BY,
   HEURISTIC_CONFIDENCE,
   ISO_DATE_LENGTH,
   MILLISECONDS_PER_YEAR,
@@ -48,7 +51,7 @@ import {
   TYPED_MESSAGE_SOURCES,
 } from '@/constants';
 import { excludedLine } from '../policy/privacy';
-import { senderPayloadOf } from './senders';
+import { domainOf, isPersonalDomain, senderPayloadOf } from './senders';
 
 const MIN_LABEL_LENGTH = 3;
 
@@ -78,10 +81,24 @@ const namedCounterpartyOf = (item: RawEvidenceItem, subjectId: string, named: un
   return label.includes('@') ? addressOf(label) : null;
 };
 
+const isOwnGroupMessage = (item: RawEvidenceItem, subjectId: string): boolean =>
+  item.provenance.source === 'slack' && item.content.subject === SLACK_GROUP_LABEL && item.content.from === subjectId;
+
+const groupDomainsOf = (item: RawEvidenceItem): string | null => {
+  const addresses = (item.content.to ?? []).map(addressOf);
+  const isKnown = addresses.every((address) => address.includes('@') && !isPersonalDomain(domainOf(address)));
+  if (!addresses.length || !isKnown) return null;
+  const domains = addresses.map(domainOf);
+  return [...new Set(domains)]
+    .map((domain) => `${domains.filter((other) => other === domain).length} at ${domain}`)
+    .join(', ');
+};
+
 // One identity per person: prefer an address from the item itself, since the model may return a bare name. SUBJECT's own
-// message to a group lists no person, so the group stands for the people in it.
+// message to a group goes to everyone in it, so the group stands for the people in it.
 const counterpartyOf = (item: RawEvidenceItem, subjectId: string, named?: unknown): string | null => {
   const group = item.conversation?.replace('slack-', SLACK_PERSON_PREFIX);
+  if (group && isOwnGroupMessage(item, subjectId)) return group;
   const [first = group] = othersIn(item, subjectId);
   return namedCounterpartyOf(item, subjectId, named) ?? (first ? addressOf(first) : null);
 };
@@ -183,24 +200,30 @@ const heuristicEvents = (items: RawEvidenceItem[], subjectId: string): EvidenceE
   return events;
 };
 
-// Words that identify the subject in text: each part of their names ("Jane", "Roe"), their address and the
-// Slack mention marker.
+const nameWordsOf = (name: string): string[] =>
+  name
+    .toLowerCase()
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+
+// Text that identifies the subject: their full names, as people can share a first name or a surname, their address and
+// the Slack mention marker.
 const subjectTokensOf = (subjectId: string, subjectNames: string[]): string[] => [
   ...new Set([
     ...subjectNames
-      .flatMap((name) => name.toLowerCase().split(/[\s._-]+/))
-      .filter((token) => token.length >= NAME_TOKEN_MIN_LENGTH),
+      .map(nameWordsOf)
+      .filter((words) => words.length > 1)
+      .map((words) => words.join(' ')),
     subjectId.toLowerCase(),
     SLACK_SUBJECT_MENTION.toLowerCase(),
   ]),
 ];
 
 const mentions = (text: string, tokens: string[]): boolean =>
-  tokens.some((token) =>
-    new RegExp(`(^|[^\\p{L}\\p{N}])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^\\p{L}\\p{N}])`, 'iu').test(
-      text,
-    ),
-  );
+  tokens.some((token) => {
+    const pattern = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s*._-]+');
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${pattern}($|[^\\p{L}\\p{N}])`, 'iu').test(text);
+  });
 
 const indentOf = (line: string): number => line.length - line.trimStart().length;
 
@@ -228,21 +251,33 @@ const lineWithParents = (lines: string[], index: number): string => {
   return kept.join('\n');
 };
 
-const isTranscript = (item: RawEvidenceItem): boolean =>
-  Boolean(item.content.subject?.startsWith(`${GRANOLA_TRANSCRIPT_TITLE}:`));
-
 const speakerAbove = (lines: string[], index: number): string =>
   lines.slice(0, index).findLast((line) => GRANOLA_SPEAKER_LINE.test(line)) ?? '';
 
 // A spoken line can look like a label ("Question for Dana:"), so a label is the subject's only when it is their name alone.
 const isSubjectLabel = (label: string, tokens: string[], recordedBySubject: boolean): boolean => {
   if (label === GRANOLA_RECORDER_LABEL) return recordedBySubject;
-  const words = label
-    .slice(0, -1)
-    .toLowerCase()
-    .split(/[\s._-]+/)
-    .filter(Boolean);
-  return words.length > 0 && words.every((word) => tokens.includes(word));
+  return tokens.includes(nameWordsOf(label.slice(0, -1)).join(' '));
+};
+
+const peopleIn = (item: RawEvidenceItem): string[] => [
+  ...(item.content.participants ?? [])
+    .map((participant) => participant.replace(/<[^>]*>/, ''))
+    .filter((name) => !name.includes('@')),
+  ...item.content.body
+    .split('\n')
+    .filter((line) => GRANOLA_SPEAKER_LINE.test(line))
+    .map((line) => line.slice(0, -1)),
+];
+
+const withUniqueFirstName = (item: RawEvidenceItem, tokens: string[], subjectName: string | undefined): string[] => {
+  const [firstName] = nameWordsOf(subjectName ?? '');
+  if (!firstName || firstName.length < NAME_TOKEN_MIN_LENGTH) return tokens;
+  const isShared = peopleIn(item).some((name) => {
+    const words = nameWordsOf(name);
+    return words.length > 1 && words[0] === firstName && !tokens.includes(words.join(' '));
+  });
+  return isShared ? tokens : [...tokens, firstName];
 };
 
 const isOthersChannelPost = (item: RawEvidenceItem, subjectId: string): boolean =>
@@ -264,10 +299,12 @@ const isTiedToSubject = (
   item: RawEvidenceItem,
   subjectId: string,
   cited: Array<string | null>,
-  tokens: string[],
+  subjectTokens: string[],
+  subjectName: string | undefined,
 ): boolean => {
-  const isMeeting = item.provenance.source === 'granola' && tokens.length > 2;
+  const isMeeting = item.provenance.source === 'granola';
   if (!isMeeting && !isOthersChannelPost(item, subjectId)) return true;
+  const tokens = isMeeting ? withUniqueFirstName(item, subjectTokens, subjectName) : subjectTokens;
 
   const lines = item.content.body.split('\n');
   const matches = cited.flatMap((line) => {
@@ -275,7 +312,7 @@ const isTiedToSubject = (
     if (target.length < QUOTE_MATCH_MIN_LENGTH) return [];
     return [lines.findIndex((entry) => comparable(entry).includes(target))];
   });
-  if (isTranscript(item)) {
+  if (item.content.subject?.startsWith(`${GRANOLA_TRANSCRIPT_TITLE}:`)) {
     const firstLabel = lines.findIndex((line) => GRANOLA_SPEAKER_LINE.test(line));
     const spoken = matches.filter(
       (index) => index < 0 || (index > firstLabel && !GRANOLA_SPEAKER_LINE.test(lines[index])),
@@ -343,6 +380,7 @@ const extractFromItems = async (
     ...(i.sender && { sender: senderPayloadOf(i.sender) }),
     ...(i.participantDomains && { participant_domains: i.participantDomains }),
     ...(i.notAttended && { subject_in_meeting: false }),
+    ...(i.outsideAuthor && { author_from_other_workspace: true }),
     body: i.content.body.slice(0, BODY_MAX_LENGTH),
   }));
 
@@ -371,30 +409,28 @@ const extractFromItems = async (
   const byId = new Map(items.map((i) => [i.id, i]));
   const tokens = subjectTokensOf(subjectId, subjectNames);
 
-  const untiedMeetingFacts: RawEvidenceItem[] = [];
-  let excludedMeetingFacts = 0;
-  const events = raw.flatMap((r, idx) => {
+  return raw.flatMap((r, idx) => {
     const item = byId.get(String(r.item_id));
     if (!item) return [];
-    if (exclusions && r.excluded !== false) {
-      if (item.provenance.source === 'granola') excludedMeetingFacts += 1;
-      return [];
-    }
+    if (exclusions && r.excluded !== false) return [];
     const type = String(r.event_type) as EvidenceEvent['event_type'];
     if (!EVENT_TYPES.includes(type)) return [];
     const quote = r.quote ? String(r.quote) : null;
     const subjectLine = r.subject_line ? String(r.subject_line) : null;
     const outcomeContext = type === 'OUTCOME' && r.bearing === 'context';
-    if (!outcomeContext && !isTiedToSubject(item, subjectId, [subjectLine, quote], tokens)) {
-      if (item.provenance.source === 'granola') untiedMeetingFacts.push(item);
-      return [];
-    }
+    if (!outcomeContext && !isTiedToSubject(item, subjectId, [subjectLine, quote], tokens, subjectName)) return [];
     const counterparty = counterpartyOf(item, subjectId, r.counterparty);
+    const isGroup = isOwnGroupMessage(item, subjectId);
+    const groupDomains = isGroup ? groupDomainsOf(item) : null;
     const isNamed =
-      Boolean(namedCounterpartyOf(item, subjectId, r.counterparty)) || isSenderNamed(item, r.counterparty);
+      !isGroup &&
+      (Boolean(namedCounterpartyOf(item, subjectId, r.counterparty)) || isSenderNamed(item, r.counterparty));
+    const shownBy = r.organization_shown_by ? String(r.organization_shown_by) : null;
     const company = r.counterparty_organization ? String(r.counterparty_organization) : null;
     const isTheirCompany = counterparty?.startsWith(SLACK_PERSON_PREFIX)
-      ? company && !isWorkspaceName(item, company) && (isNamed || isSlackPersonNamed(item, subjectId, r.counterparty))
+      ? company &&
+        !isWorkspaceName(item, company) &&
+        (isGroup || isNamed || isSlackPersonNamed(item, subjectId, r.counterparty))
       : isNamed || !counterparty;
     return [
       {
@@ -402,8 +438,8 @@ const extractFromItems = async (
         subject_id: subjectId,
         counterparty_id: counterparty,
         counterparty_role: r.counterparty_role && isNamed ? String(r.counterparty_role) : null,
-        counterparty_organization: isTheirCompany ? company : null,
-        organization_shown_by: r.organization_shown_by ? String(r.organization_shown_by) : null,
+        counterparty_organization: groupDomains ?? (isTheirCompany ? company : null),
+        organization_shown_by: groupDomains ? GROUP_DOMAINS_SHOWN_BY : shownBy,
         direction: !item.content.from || item.content.from === subjectId ? 'outbound' : 'inbound',
         event_type: type,
         topic: r.topic ? String(r.topic) : null,
@@ -423,22 +459,16 @@ const extractFromItems = async (
         bearing: EVENT_BEARINGS.includes(r.bearing as EventBearing) ? (r.bearing as EventBearing) : 'context',
         sender_address: item.sender?.address ?? null,
         counterparty_is_sender: isSenderNamed(item, r.counterparty),
+        ...(item.provenance.source === 'slack' &&
+          item.content.body.includes(SLACK_PREVIEW_LABEL) && { shared_link: true }),
+        ...(isGroup && { to_group: true }),
+        ...(item.outsideAuthor && { outside_author: true }),
         source_commitment: item.provenance.content_hash,
         source: item.provenance.source,
         corroboration_count: 1,
       } satisfies EvidenceEvent,
     ];
   });
-
-  const meetingItems = items.filter((item) => item.provenance.source === 'granola');
-  if (meetingItems.length) {
-    const returned = raw.flatMap((r) => meetingItems.find((item) => item.id === String(r.item_id)) ?? []);
-    const kept = events.filter((event) => event.source === 'granola');
-    Logger.log(
-      `[granola-debug] extract question=${scopedQuestionId()} items=${meetingItems.length} transcriptItems=${meetingItems.filter(isTranscript).length} returned=${returned.length} returnedFromTranscripts=${returned.filter(isTranscript).length} droppedExcluded=${excludedMeetingFacts} droppedNoName=${untiedMeetingFacts.length} droppedNoNameFromTranscripts=${untiedMeetingFacts.filter(isTranscript).length} kept=${kept.length}`,
-    );
-  }
-  return events;
 };
 
 const isAttachedDocument = (item: RawEvidenceItem): boolean =>
@@ -489,9 +519,6 @@ const extractBatch = async (
       ),
     );
     const kept = parts.flatMap((part) => (part.status === 'fulfilled' ? [part.value] : []));
-    Logger.log(
-      `[granola-debug] extract retry question=${scopedQuestionId()} meetingItems=${items.filter((item) => item.provenance.source === 'granola').length} parts=${parts.length} failedParts=${parts.length - kept.length}`,
-    );
     if (!kept.length) throw error;
     return kept.flat();
   }
@@ -607,7 +634,8 @@ export const extractEvents = async (
     const settled = await mapWithConcurrency(batches, EXTRACTION_CONCURRENCY, (batch) =>
       extractBatch(batch, subjectId, question, asker, subjectNames, subjectName, exclusions, system, client),
     );
-    if (!subjectNames.length) Logger.warn('[extract] no names found for the subject; meeting facts are not checked');
+    if (!subjectNames.length)
+      Logger.warn('[extract] no names found for the subject; only their own lines count in meetings');
 
     const failed = settled.filter((result) => result.status === 'rejected');
     const outOfUsage = settled.find(
@@ -618,9 +646,6 @@ export const extractEvents = async (
 
     const events = withKnownCompanies(
       dedupe(settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))),
-    );
-    Logger.log(
-      `[granola-debug] extract total question=${scopedQuestionId()} batches=${batches.length} failedBatches=${failed.length} events=${tallyOf(events.map((event) => event.source))}`,
     );
 
     if (events.length === 0 && items.length > 0 && !exclusions) {

@@ -183,7 +183,10 @@ const askerEmailContent = (
         ...asked.map((question) => ({ question })),
         ...declined.map((question) => ({ label: 'Not answered', question })),
       ],
-      cta: { label: several ? 'See the answers' : 'See the answer', url: askedUrl(found.requestId) },
+      cta: {
+        label: several ? 'See the answers' : 'See the answer',
+        url: askedUrl(found.requestId, acceptedQuestions(found)[0]?.questionId),
+      },
     };
   }
 
@@ -285,7 +288,7 @@ export const sendCheckDoneEmail = async (found: RequestDocument): Promise<void> 
           : `GTP generated a verified answer and sent it to ${reader}. They see only the answer, never your emails.`,
       ],
       ...(!teamAsked && { box: [{ person: await askerPersonOf(found) }] }),
-      cta: { label: 'See your answers', url: answerUrl(found.requestId) },
+      cta: { label: 'See your answers', url: answerUrl(found.requestId, acceptedQuestions(found)[0]?.questionId) },
     });
   } catch (error) {
     Logger.error('check email finished failed:', error);

@@ -48,6 +48,7 @@ interface UnderstandReply {
   ideas?: unknown;
   idea_files?: unknown;
   question_files?: unknown;
+  only_questions?: unknown;
   answer?: unknown;
   action?: unknown;
   more_actions?: unknown;
@@ -434,9 +435,14 @@ const ideasFromFiles = async (
       !inHistory(context.history)(proposed);
     const cleaned = typed ? text((await withoutAddresses(context.message, recipients)).replace(EMAIL_ADDRESS, '')) : '';
     const own = cleaned && ownWords(cleaned, context) ? cleaned : ownQuestion;
-    const question = (typed ? own : proposed).slice(0, QUESTION_MAX_LENGTH);
     const known = attachedFilesOf([...context.files, ...earlier].filter(isReadableFile).map((file) => file.name));
     const named = known(parsed.question_files);
+    const namedFiles = ideaFilesOf(parsed, known);
+    const suggested = (Array.isArray(ideas) ? ideas : []).map(text).filter(Boolean);
+    const repeatsIdea =
+      named.length === 0 && suggested.some((idea) => comparable(idea) === comparable(proposed) && !namedFiles[idea]);
+    const nothingToConfirm = parsed.only_questions === true && suggested.length > 0;
+    const question = repeatsIdea || nothingToConfirm ? '' : (typed ? own : proposed).slice(0, QUESTION_MAX_LENGTH);
     const files = named.length > 0 ? named : known(context.files.map((file) => file.name));
     const questionFiles = [...context.files, ...earlier].filter(
       (file) => isReadableFile(file) && files.includes(file.name),
@@ -458,7 +464,6 @@ const ideasFromFiles = async (
       .filter((file) => !earlier.some((shared) => shared.data === file.data))
       .map((file) => file.name);
     const namesNewFile = (names: string[] = []): boolean => names.some((name) => newNames.includes(name));
-    const namedFiles = ideaFilesOf(parsed, known);
     const fresh = freshIdeas(ideas, context, (idea) => namesNewFile(namedFiles[idea]));
     const checkable = await checked;
     const whole = checkable ? freshIdeas([question], context, () => namesNewFile(files)) : [];

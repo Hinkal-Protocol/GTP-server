@@ -260,6 +260,7 @@ export interface RequestProgress {
   decidedAt: string | null;
   cancelledAt: string | null;
   checkBlocked: boolean;
+  checkRunning: boolean;
   checkUnblocked: boolean;
   undelivered: boolean;
   deliveryDelayed: boolean;

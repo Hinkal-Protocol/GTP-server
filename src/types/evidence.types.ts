@@ -130,6 +130,7 @@ export interface RawEvidenceItem {
   contacts?: SenderSignals[];
   participantDomains?: ParticipantDomain[];
   notAttended?: boolean;
+  outsideAuthor?: boolean;
   content: {
     subject?: string;
     body: string;
@@ -206,6 +207,9 @@ export interface EvidenceEvent {
   bearing?: EventBearing;
   sender_address?: string | null;
   counterparty_is_sender?: boolean;
+  shared_link?: boolean;
+  to_group?: boolean;
+  outside_author?: boolean;
   sender?: SenderView | null;
   source_commitment: string;
   source: EvidenceSourceId;
@@ -249,6 +253,7 @@ export interface EvidenceStore {
     texts: Map<string, { text: string; user?: string }>;
     parentOf: Map<string, string>;
     people: Map<string, SlackPerson>;
+    members: Map<string, string[]>;
     files: Map<string, SlackSharedFile>;
     fileInfos: Map<string, SlackFile>;
     searchedFiles: Map<string, SlackSearchedFile>;

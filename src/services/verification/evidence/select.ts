@@ -16,7 +16,6 @@ import {
 } from '@/constants';
 import { Logger } from '@/functions/utils';
 import type { CheckDepth, GmailHeader, GranolaMeeting } from '@gtp/shared';
-import { scopedQuestionId } from '@/services/usage/gemini-usage';
 import { excludedLine } from '../policy/privacy';
 import type { AskerIdentity, GeminiDetails } from '@/types';
 
@@ -125,12 +124,7 @@ const pickIds = async <T extends { id: string }>(
       const { ids } = jsonFrom<{ ids?: unknown }>(
         await ask(gemini, prompt, content, SELECTION_PICK_MAX_TOKENS, undefined, details),
       );
-      const picked = Array.isArray(ids) ? ids.map(String).filter((id) => known.has(id)) : [];
-      if (detail === 'meetings')
-        Logger.log(
-          `[granola-debug] pick chunk question=${scopedQuestionId()} listed=${chunk.length} returned=${Array.isArray(ids) ? ids.length : 'none'} known=${picked.length}`,
-        );
-      return picked;
+      return Array.isArray(ids) ? ids.map(String).filter((id) => known.has(id)) : [];
     },
   );
 

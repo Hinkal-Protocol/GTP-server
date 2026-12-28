@@ -5,8 +5,10 @@ import { Logger } from '@/functions/utils';
 import type { QuestionRecord, ShareLinesRecord } from '@/types';
 import { askerWording } from '../requests/requests';
 import { unbilled } from '../usage/gemini-usage';
+import { withSubjectName } from '../verification/policy/privacy';
 
-const lineOf = (value: unknown): string => (typeof value === 'string' ? withoutRefs(value).trim() : '');
+const lineOf = (value: unknown, subjectName?: string): string =>
+  typeof value === 'string' ? withSubjectName(withoutRefs(value).trim(), subjectName) : '';
 
 export const writeShareLines = async (
   question: QuestionRecord,
@@ -35,7 +37,7 @@ export const writeShareLines = async (
       own?: unknown;
       named?: unknown;
     };
-    const lines = { own: lineOf(own), named: lineOf(named) };
+    const lines = { own: lineOf(own, subjectName), named: lineOf(named, subjectName) };
     return lines.own && lines.named ? lines : null;
   } catch {
     Logger.warn('writing the share lines failed');

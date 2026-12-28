@@ -1,9 +1,7 @@
 import { CHECK_DEPTH, type CheckDepth } from '@gtp/shared';
 import type { EvidenceEvent } from '@/types';
 import {
-  AGREEMENT,
   BRACKETED_CONTACT,
-  BREACH,
   CONFIDENTIAL_TOPIC,
   DIGIT_RUN,
   EMAIL_ADDRESS,
@@ -12,7 +10,6 @@ import {
   PHONE_LIKE,
   SECRET_TOPIC,
   SECRETS,
-  SECURITY_CONTEXT,
   SENTENCE_START,
   SUBJECT_FALLBACK,
   SUBJECT_PLACEHOLDER,
@@ -24,10 +21,7 @@ export const isWithheldEvent = (event: EvidenceEvent, depth?: CheckDepth): boole
     .filter(Boolean)
     .join(' ');
   if (depth === CHECK_DEPTH.inDepth) return SECRET_TOPIC.test(text) || SECRETS.some((pattern) => pattern.test(text));
-  const source = [event.quote, event.source_item].filter(Boolean).join(' ');
-  return (
-    CONFIDENTIAL_TOPIC.test(text) || (BREACH.test(text) && (!AGREEMENT.test(source) || SECURITY_CONTEXT.test(text)))
-  );
+  return CONFIDENTIAL_TOPIC.test(text);
 };
 
 export const excludedLine = (exclusions = ''): string =>

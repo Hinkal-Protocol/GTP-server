@@ -6,6 +6,9 @@ import {
   ANSWER_LANGUAGE_MAX_TOKENS,
   ANSWER_LANGUAGE_PROMPT,
   AUTOMATED_SENDER,
+  CLAIM_CHECK_MAX_TOKENS,
+  CLAIM_CHECK_PROMPT,
+  CLAIM_CHECK_RECORDS_MAX,
   DIRECT_EVENT_LIMIT,
   EXCLUSION_CHECK_MAX_TOKENS,
   EXCLUSION_CHECK_PROMPT,
@@ -34,9 +37,9 @@ import {
   REQUEST_ERRORS,
 } from '@/constants';
 import { CHECK_DEPTH, mapWithConcurrency, renumberRefs, singleRefs, SUMMARY_REF, valuesOrThrow } from '@gtp/shared';
-import { Logger, messageFrom, tallyOf } from '@/functions/utils';
+import { Logger, messageFrom } from '@/functions/utils';
 import { Gemini } from '@/API';
-import { isOutOfUsage, scopedQuestionId } from '@/services/usage/gemini-usage';
+import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import {
   citedPeople,
   citedSenders,
@@ -61,8 +64,12 @@ const authorOf = (event: EvidenceEvent): 'subject' | 'person' | 'system' | 'meet
     : 'person';
 };
 
-const eventDigest = (events: EvidenceEvent[]) =>
+const eventIds = (events: EvidenceEvent[]): Map<EvidenceEvent, string> =>
+  new Map(events.map((event, index) => [event, `e${index + 1}`]));
+
+const eventDigest = (events: EvidenceEvent[], ids: Map<EvidenceEvent, string>) =>
   events.map((event) => ({
+    id: ids.get(event),
     type: event.event_type,
     author: authorOf(event),
     bearing: event.bearing ?? 'context',
@@ -80,6 +87,7 @@ const eventDigest = (events: EvidenceEvent[]) =>
     counterparty_role: event.counterparty_role,
     counterparty_organization: event.organization_shown_by ? (event.counterparty_organization ?? null) : null,
     ...(isUnknownPerson(event) && { workplace_shown: false }),
+    ...(event.outside_author && { author_from_other_workspace: true }),
     direction: event.direction,
     start_date: event.start_date,
     end_date: event.end_date,
@@ -122,13 +130,6 @@ const sourceOf = (value: unknown, sources: EvidenceSourceId[]): EvidenceSourceId
   if (sources.includes(named)) return named;
   return sources.length === 1 ? sources[0] : null;
 };
-
-const reasonSourcesOf = (reasons: unknown, events: EvidenceEvent[]): string =>
-  tallyOf(
-    Array.isArray(reasons)
-      ? reasons.map((reason: { source?: unknown } | null) => sourceOf(reason?.source, sourcesUsed(events)) ?? 'unknown')
-      : [],
-  );
 
 const plainLine = (value: unknown, asked: string, depth?: CheckDepth, subjectName?: string): string =>
   typeof value === 'string'
@@ -249,12 +250,16 @@ const questionBlock = (predicate: Predicate, context: JudgeContext, events: Evid
     .filter(Boolean)
     .join('\n');
 
+const idsIn = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+
 const chunks = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
 
 const condense = async (
   client: Gemini,
   events: EvidenceEvent[],
+  ids: Map<EvidenceEvent, string>,
   predicate: Predicate,
   context: JudgeContext,
 ): Promise<unknown[]> => {
@@ -267,7 +272,7 @@ const condense = async (
     const text = await askModel(
       client,
       notesPrompt(context.depth),
-      `${questionBlock(predicate, context)}\nNOTE_LIMIT: ${limit}\n\nEVENTS:\n${JSON.stringify(eventDigest(batch))}`,
+      `${questionBlock(predicate, context)}\nNOTE_LIMIT: ${limit}\n\nEVENTS:\n${JSON.stringify(eventDigest(batch, ids))}`,
       NOTES_MAX_TOKENS,
     );
     const { notes } = jsonObject<{ notes?: unknown }>(text);
@@ -281,19 +286,31 @@ const condense = async (
   return kept.flat();
 };
 
+interface Evidence {
+  text: string;
+  records: Map<string, EvidenceEvent[]>;
+}
+
 const evidenceBlock = async (
   client: Gemini,
   events: EvidenceEvent[],
   predicate: Predicate,
   context: JudgeContext,
-): Promise<string> => {
-  if (events.length <= DIRECT_EVENT_LIMIT) return `EVENTS:\n${JSON.stringify(eventDigest(events))}`;
-  const notes = await condense(client, events, predicate, context);
-  const noteSources = (notes as ({ sources?: unknown } | null)[]).map((note) => ({
-    source: Array.isArray(note?.sources) ? (note.sources as unknown[])[0] : null,
+): Promise<Evidence> => {
+  const ids = eventIds(events);
+  const records = new Map([...ids].map(([event, id]) => [id, [event]]));
+  if (events.length <= DIRECT_EVENT_LIMIT)
+    return { text: `EVENTS:\n${JSON.stringify(eventDigest(events, ids))}`, records };
+  const notes = (await condense(client, events, ids, predicate, context)).map((note, index) => ({
+    ...(note as object),
+    id: `n${index + 1}`,
   }));
-  Logger.log(`[granola-debug] notes question=${scopedQuestionId()} notes=${reasonSourcesOf(noteSources, events)}`);
-  return `NOTES (condensed from ${events.length} events):\n${JSON.stringify(notes)}`;
+  for (const note of notes as { id: string; events?: unknown }[])
+    records.set(
+      note.id,
+      idsIn(note.events).flatMap((id) => records.get(id) ?? []),
+    );
+  return { text: `NOTES (condensed from ${events.length} events):\n${JSON.stringify(notes)}`, records };
 };
 
 interface Draft {
@@ -326,6 +343,103 @@ const factCheck = async (
   } catch (error) {
     if (isOutOfUsage(error)) throw error;
     Logger.warn(`fact check skipped: ${error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown')}`);
+    return draft;
+  }
+};
+
+const writerOf = (event: EvidenceEvent): string => {
+  const author = authorOf(event);
+  if (author !== 'person') return author;
+  if (event.outside_author) return 'outside party';
+  return event.sender?.same_domain_as_subject ? "subject's colleague" : 'someone else';
+};
+
+const OWN_SIDE = ['subject', "subject's colleague"];
+
+const claimRecord = (event: EvidenceEvent, id: string) => ({
+  id,
+  written_by: writerOf(event),
+  source_item: event.source_item ?? null,
+  organization: event.organization_shown_by ? (event.counterparty_organization ?? null) : null,
+  establishes: event.establishes ?? null,
+  quote: event.quote ?? null,
+  rationale: event.rationale,
+  ...(event.shared_link && { shared_link: true }),
+  ...(event.to_group && isUnknownPerson(event) && { to_group_not_shown: true }),
+});
+
+interface DraftReason {
+  id: number;
+  finding?: unknown;
+  label?: unknown;
+  records?: unknown;
+}
+
+interface CheckedReason extends DraftReason {
+  outside_act?: unknown;
+  shown_by?: unknown;
+  credited?: unknown;
+}
+
+const textOr = (value: unknown, fallback: unknown): unknown =>
+  typeof value === 'string' && value.trim() ? value : fallback;
+
+const claimCheck = async (
+  client: Gemini,
+  draft: Draft,
+  written: Draft,
+  { records }: Evidence,
+  context: JudgeContext,
+  language: string,
+): Promise<Draft> => {
+  if (!hasSummary(draft)) return draft;
+  const recordsBefore = new Map(
+    (withIds(written.reasons) as (DraftReason | null)[]).map((reason) => [reason?.id, idsIn(reason?.records)]),
+  );
+  const reasons = withIds(draft.reasons).filter((reason): reason is DraftReason =>
+    Boolean(reason && typeof reason === 'object'),
+  );
+  const restsOn = new Map(
+    reasons.map((reason) => {
+      const cited = idsIn(reason.records).some((id) => records.has(id))
+        ? idsIn(reason.records)
+        : (recordsBefore.get(reason.id) ?? []);
+      const events = [...new Set(cited.flatMap((id) => records.get(id) ?? []))];
+      return [reason.id, events.slice(0, CLAIM_CHECK_RECORDS_MAX).map((event, at) => claimRecord(event, `r${at + 1}`))];
+    }),
+  );
+  const checkable = [...restsOn].filter(([, cited]) =>
+    cited.some((record) => OWN_SIDE.includes(record.written_by) || record.shared_link),
+  );
+  if (!checkable.length) return draft;
+  try {
+    const shown = reasons.map(({ id, finding, label }) => ({ id, finding, label }));
+    const text = await askModel(
+      client,
+      CLAIM_CHECK_PROMPT,
+      `SUBJECT_NAME: ${context.subjectName ?? 'not given'}\n\nRECORDS:\n${JSON.stringify(checkable.map(([id, cited]) => ({ id, records: cited })))}\n\nDRAFT:\n${JSON.stringify({ summary: draft.summary, reasons: shown })}${languageLine(language)}`,
+      CLAIM_CHECK_MAX_TOKENS,
+    );
+    const { findings, summary } = jsonObject<{ findings?: unknown; summary?: unknown }>(text);
+    if (!Array.isArray(findings)) return draft;
+    const checked = new Map((findings as (CheckedReason | null)[]).map((entry) => [entry?.id, entry]));
+    const kept = reasons.flatMap((reason) => {
+      const entry = restsOn.get(reason.id)?.length ? checked.get(reason.id) : undefined;
+      if (!entry) return [reason];
+      const proof = restsOn.get(reason.id)?.find((record) => record.id === entry.shown_by);
+      const isClaim = Boolean(entry.outside_act) && (!proof || OWN_SIDE.includes(proof.written_by));
+      const finding = textOr(entry.finding, reason.finding);
+      return isClaim && entry.credited !== true
+        ? []
+        : [{ ...reason, finding, label: textOr(entry.label, reason.label) }];
+    });
+    Logger.log(`[claim-check] ${checkable.length} checked, ${reasons.length - kept.length} dropped`);
+    return { summary: textOr(summary, draft.summary), reasons: kept };
+  } catch (error) {
+    if (isOutOfUsage(error)) throw error;
+    Logger.warn(
+      `claim check skipped: ${error instanceof SyntaxError ? 'invalid JSON' : messageFrom(error, 'unknown')}`,
+    );
     return draft;
   }
 };
@@ -454,7 +568,7 @@ export const judgeQuestion = async (
     const text = await askModel(
       client,
       judgePrompt(context.depth),
-      `${question}${prior ? `\n\nPRIOR (background only, not evidence):\n${prior}` : ''}\n\n${evidence}${languageLine(language)}`,
+      `${question}${prior ? `\n\nPRIOR (background only, not evidence):\n${prior}` : ''}\n\n${evidence.text}${languageLine(language)}`,
       JUDGE_MAX_TOKENS,
     );
     const draft = jsonObject<Draft>(text);
@@ -462,12 +576,15 @@ export const judgeQuestion = async (
     const factChecked = await factCheck(
       client,
       factCheckPrompt(context.depth),
-      `${question}\n\n${evidence}${peopleChecks}`,
+      `${question}\n\n${evidence.text}${peopleChecks}`,
       draft,
       language,
     );
-    const checked = await inAnswerLanguage(client, predicate, context, factChecked, language);
-    const guarded = context.exclusions ? await exclusionCheck(client, `${question}\n\n${evidence}`, checked) : checked;
+    const credited = await claimCheck(client, factChecked, draft, evidence, context, language);
+    const checked = await inAnswerLanguage(client, predicate, context, credited, language);
+    const guarded = context.exclusions
+      ? await exclusionCheck(client, `${question}\n\n${evidence.text}`, checked)
+      : checked;
 
     const asked = [predicate.subject, predicate.question].filter(Boolean).join('\n');
     const { reasons, kept } = reasonsFrom(
@@ -477,9 +594,6 @@ export const judgeQuestion = async (
       asked,
       context.depth,
       context.subjectName,
-    );
-    Logger.log(
-      `[granola-debug] judge question=${scopedQuestionId()} events=${tallyOf(events.map((event) => event.source))} shareable=${tallyOf(shareable.map((event) => event.source))} granolaBearing=${tallyOf(shareable.filter((event) => event.source === 'granola').map((event) => event.bearing ?? 'context'))} condensed=${shareable.length > DIRECT_EVENT_LIMIT} draft=${reasonSourcesOf(draft.reasons, shareable)} factChecked=${reasonSourcesOf(factChecked.reasons, shareable)} exclusionChecked=${reasonSourcesOf(guarded.reasons, shareable)} final=${tallyOf(reasons.map((reason) => reason.source))}`,
     );
     const summary =
       typeof guarded.summary === 'string'

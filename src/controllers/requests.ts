@@ -60,6 +60,7 @@ import { sessionEntriesFrom } from '@/services/auth/session-cookie';
 import { blockEmail, blockRefusal, isBlockedBy, recipientRefusal } from '@/services/blocked-emails/blocked-emails';
 import { chatTurns } from '@/services/questions/chat-turns';
 import { renameChatForAsker, renameChatForSubject } from '@/services/requests/chat-title';
+import { hasRunningCheck, isCheckBlocked, liveStatusOf } from '@/services/requests/check-state';
 import { hideChatForAsker, hideChatForSubject, idleUnanswered } from '@/services/requests/hide-chat';
 import { hasOpenQuestions, isAccepted, isDecided, isTerminal } from '@/services/requests/invite';
 import { touched } from '@/services/requests/activity';
@@ -588,7 +589,7 @@ const sendRequestView = async (req: Request, res: Response, requestId: string, q
         subjectName: await subjectNameOf(found),
         subjectEmail: found.subjectEmail,
         subjectCharacter: await subjectCharacterOf(found),
-        status: found.status,
+        status: liveStatusOf(found),
         questions: [requestQuestionView(found, shared, false, false)],
         createdAt: found.createdAt,
         publicView: true,
@@ -619,7 +620,7 @@ const sendRequestView = async (req: Request, res: Response, requestId: string, q
       requesterName: found.requesterName,
       subjectName: await subjectNameOf(found),
       subjectEmail: found.subjectEmail,
-      status: found.status,
+      status: liveStatusOf(found),
       questions: found.questions.map((question) => requestQuestionView(found, question, isSubject)),
       createdAt: found.createdAt,
       decidedAt: found.decidedAt,
@@ -672,7 +673,7 @@ export const getRequestProgress = async (req: Request, res: Response) => {
       requestId: found.requestId,
       subjectName: await subjectNameOf(found),
       requesterEmail: found.requesterEmail,
-      status: found.status,
+      status: liveStatusOf(found),
       questions: found.questions.map((question) => ({
         questionId: question.questionId,
         question: askerWording(question),
@@ -682,7 +683,8 @@ export const getRequestProgress = async (req: Request, res: Response) => {
       createdAt: found.createdAt.toISOString(),
       decidedAt: found.decidedAt?.toISOString() ?? null,
       cancelledAt: found.cancelledAt?.toISOString() ?? null,
-      checkBlocked: Boolean(found.checkBlockedAt),
+      checkBlocked: isCheckBlocked(found),
+      checkRunning: hasRunningCheck(found),
       checkUnblocked: Boolean(found.checkUnblockedAt),
       undelivered: Boolean(found.undeliveredAt),
       deliveryDelayed: Boolean(found.deliveryDelayedAt),
@@ -947,7 +949,7 @@ export const decideQuestions = async (req: Request, res: Response) => {
     await found.save();
     if (declinedAll) await sendAskerEmail(found, ASKER_OUTCOME.declined);
 
-    return res.status(HttpStatus.Ok).json({ status: found.status });
+    return res.status(HttpStatus.Ok).json({ status: liveStatusOf(found) });
   } catch (error) {
     Logger.error('deciding questions failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
@@ -1116,7 +1118,7 @@ export const cancelQuestion = async (req: Request, res: Response) => {
       updated.status = REQUEST_STATUS.completed;
     }
     await sendDueUsageNotice(updated.requestId);
-    return res.status(HttpStatus.Ok).json({ status: updated.status });
+    return res.status(HttpStatus.Ok).json({ status: liveStatusOf(updated) });
   } catch (error) {
     Logger.error('cancelling a question failed:', error);
     return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });

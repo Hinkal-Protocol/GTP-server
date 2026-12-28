@@ -9,6 +9,8 @@ export const MAX_REASONS_IN_DEPTH = 16;
 export const FACT_CHECK_MAX_TOKENS = 32000;
 export const QUESTION_LANGUAGE_MAX_TOKENS = 200;
 export const LANGUAGE_NAME = /^[\p{L} ()-]{2,40}$/u;
+export const CLAIM_CHECK_MAX_TOKENS = 32000;
+export const CLAIM_CHECK_RECORDS_MAX = 12;
 export const EXCLUSION_CHECK_MAX_TOKENS = 32000;
 export const ANSWER_LANGUAGE_MAX_TOKENS = 32000;
 // A question shorter than this, in letters, says too little about its script to second-guess the answer's.

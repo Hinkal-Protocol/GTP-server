@@ -17,6 +17,8 @@ export interface EvidenceItem {
   participants: string[];
   to?: string[];
   cc?: string[];
+  groupMembers?: string[];
+  outsideAuthor?: boolean;
   at: string;
   url: string | null;
   thread?: string;

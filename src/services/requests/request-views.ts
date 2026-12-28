@@ -10,7 +10,7 @@ import {
 import { answerResultUrl } from '@/functions/http';
 import type { QuestionRecord, RequestDocument } from '@/types';
 import { methodCardFor } from '../verification/policy/method-cards';
-import { checkStatusOf } from './check-state';
+import { checkStatusOf, hasRunningCheck, isCheckBlocked, liveStatusOf } from './check-state';
 import { askerWording } from './requests';
 
 const fileView = ({ fileId, name, mimeType, size, sha256 }: RequestFileMeta): RequestFileMeta => ({
@@ -74,7 +74,7 @@ export const requestQuestionView = (
     question.paidBy !== CHECK_PAYER.asker && { paidBy: question.paidBy }),
   addedAt: question.addedAt?.toISOString() ?? null,
   ...(owner && { askedByName: askedByNameOf(request, question) }),
-  ...(owner && !asSubject && question.askedByEmail && { askedByEmail: question.askedByEmail }),
+  ...(owner && question.askedByEmail && { askedByEmail: question.askedByEmail }),
 });
 
 // The same view getRequestForSubject gives its owner, so a chat can render straight from the side panel lists.
@@ -85,7 +85,7 @@ const listedRequestView = (row: RequestDocument, asSubject: boolean, subjectName
   requesterEmail: row.requesterEmail,
   subjectName,
   subjectEmail: row.subjectEmail,
-  status: row.status,
+  status: liveStatusOf(row),
   questions: row.questions.map((question) => requestQuestionView(row, question, asSubject)),
   createdAt: row.createdAt.toISOString(),
   decidedAt: row.decidedAt?.toISOString() ?? null,
@@ -105,7 +105,8 @@ export const sentRequestView = (row: RequestDocument, subjectName: string, viewe
   chat: row.chat ?? [],
   unseen: answerUnseenBy(row, viewer.toLowerCase()),
   title: row.askerTitle ?? null,
-  checkBlocked: Boolean(row.checkBlockedAt),
+  checkBlocked: isCheckBlocked(row),
+  checkRunning: hasRunningCheck(row),
   checkUnblocked: Boolean(row.checkUnblockedAt),
   undelivered: Boolean(row.undeliveredAt),
 });

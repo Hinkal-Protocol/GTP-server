@@ -1,82 +1,52 @@
 import { trusted } from 'mongoose';
-import { Gemini } from '@/API';
-import {
-  GEMINI_MODEL,
-  PRIOR_QUESTION_LIMIT,
-  PRIOR_REQUEST_SCAN,
-  RELATED_MAX_TOKENS,
-  RELATED_PROMPT,
-} from '@/constants';
+import { PRIOR_FIRST_QUESTIONS, PRIOR_QUESTION_LIMIT } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
 import type { QuestionRecord, RequestDoc, RequestDocument } from '@/types';
-import { askerWording, chatFilter } from '../../requests/requests';
+import { shownAnswer } from '../../questions/follow-ups';
+import { chatFilter } from '../../requests/requests';
 
 type FoundRequest = NonNullable<RequestDoc>;
 
-// The latest answered questions of this chat (same asker and subject), newest first, never the question being answered.
-const earlierQuestions = async (found: FoundRequest, questionId: string): Promise<QuestionRecord[]> => {
+// Newest first. Past the limit, only the chat's first and newest questions stay, but its first and last requests stay whole, even over the limit.
+const withinLimit = (requests: QuestionRecord[][]): QuestionRecord[] => {
+  const questions = requests.flat();
+  const newest = Math.max(PRIOR_QUESTION_LIMIT - PRIOR_FIRST_QUESTIONS, requests.at(0)?.length ?? 0);
+  const oldest = Math.max(PRIOR_FIRST_QUESTIONS, requests.at(-1)?.length ?? 0);
+  return questions.filter((_, index) => index < newest || index >= questions.length - oldest);
+};
+
+// Answered questions of this chat (same asker and subject). The question being answered has no artifact yet.
+const earlierQuestions = async (found: FoundRequest): Promise<QuestionRecord[]> => {
   const rows = await RequestModel.find(
     {
       ...chatFilter(found, found.subjectEmail),
+      askerHiddenAt: null,
       subjectHiddenAt: null,
       createdAt: trusted({ $lte: found.createdAt }),
     },
     { questions: 1 },
   )
     .sort({ createdAt: -1 })
-    .limit(PRIOR_REQUEST_SCAN)
     .lean<Pick<RequestDocument, 'questions'>[]>();
 
-  return rows
-    .flatMap((row) => [...row.questions].reverse())
-    .filter((question) => question.memo && question.artifact && question.questionId !== questionId)
-    .slice(0, PRIOR_QUESTION_LIMIT);
+  return withinLimit(
+    rows
+      .map((row) => row.questions.filter((question) => question.artifact).reverse())
+      .filter((questions) => questions.length),
+  );
 };
 
-const chooseRelated = async (question: string, earlier: QuestionRecord[]): Promise<string[]> => {
-  const listed = earlier.map((record, index) => ({
-    number: index + 1,
-    question: askerWording(record),
-  }));
-  const text = await new Gemini().chat({
-    model: GEMINI_MODEL,
-    feature: 'memory_prior',
-    max_tokens: RELATED_MAX_TOKENS,
-    system: RELATED_PROMPT,
-    content: `CURRENT: ${question}\n\nEARLIER:\n${JSON.stringify(listed, null, 1)}`,
-    json: true,
-  });
-  const start = text.indexOf('{');
-  const { related } = (start === -1 ? {} : JSON.parse(text.slice(start, text.lastIndexOf('}') + 1))) as {
-    related?: unknown;
-  };
-  const picked = new Set(Array.isArray(related) ? related.map(Number) : []);
-  return earlier.filter((_, index) => picked.has(index + 1)).map((record) => record.questionId);
-};
-
-// Related questions are chosen once per question and their ids kept, so search, picking and judging all see the same memos.
-export const priorFor = async (found: FoundRequest, question: QuestionRecord): Promise<string> => {
-  // Earlier memos were written without this question's EXCLUDED, so they can hold what it covers.
-  if (question.exclusions) return '';
+export const priorFor = async (found: FoundRequest): Promise<string> => {
   try {
-    const earlier = await earlierQuestions(found, question.questionId);
-    let relatedIds = question.relatedQuestionIds;
-    if (!relatedIds) {
-      relatedIds = earlier.length ? await chooseRelated(askerWording(question), earlier) : [];
-      await RequestModel.updateOne(
-        { requestId: found.requestId, 'questions.questionId': question.questionId },
-        { $set: { 'questions.$.relatedQuestionIds': relatedIds } },
-      );
-      question.relatedQuestionIds = relatedIds;
-    }
-    const related = new Set(relatedIds);
+    const earlier = await earlierQuestions(found);
     return earlier
-      .filter((record) => related.has(record.questionId))
-      .map((record) => `Earlier question: ${askerWording(record)}\n${record.memo}`)
+      .map((question) =>
+        [shownAnswer(question), question.memo && `Private notes: ${question.memo}`].filter(Boolean).join('\n'),
+      )
       .join('\n\n');
   } catch {
-    Logger.warn('choosing earlier questions failed, answering without them');
+    Logger.warn('reading earlier questions failed, answering without them');
     return '';
   }
 };

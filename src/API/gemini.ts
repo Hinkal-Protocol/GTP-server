@@ -2,12 +2,14 @@ import { HttpStatus, sleep } from '@gtp/shared';
 import { GoogleAuth } from 'google-auth-library';
 import {
   GEMINI_ENDPOINT,
+  GEMINI_OUTPUT_TOKENS_LIMIT,
   GEMINI_RETRIES,
   GEMINI_RETRY_TEMPERATURE,
   GEMINI_RETRY_WAIT_MS,
   GEMINI_SCOPE,
   GEMINI_TEMPERATURE,
   GEMINI_THINKING_LEVEL,
+  GEMINI_THINKING_TOKENS,
 } from '@/constants';
 import { isJsonReply } from '@/functions/utils';
 import { assertUsageFor, recordGeminiUsage } from '@/services/usage/gemini-usage';
@@ -22,6 +24,7 @@ const isRetryable = (status: number): boolean =>
 export class Gemini {
   async chat(request: GeminiRequest, attempt = 0): Promise<string> {
     if (!attempt) await assertUsageFor(request.feature);
+    const maxOutputTokens = Math.min(request.max_tokens + GEMINI_THINKING_TOKENS, GEMINI_OUTPUT_TOKENS_LIMIT);
     const response = await fetch(`${GEMINI_ENDPOINT}/${request.model}:generateContent`, {
       method: 'POST',
       headers: { authorization: `Bearer ${await auth.getAccessToken()}`, 'content-type': 'application/json' },
@@ -34,7 +37,7 @@ export class Gemini {
           },
         ],
         generationConfig: {
-          maxOutputTokens: request.max_tokens,
+          maxOutputTokens,
           temperature: request.temperature ?? GEMINI_TEMPERATURE,
           responseMimeType: request.json ? 'application/json' : undefined,
           responseSchema: request.schema,
@@ -56,8 +59,9 @@ export class Gemini {
     const finishReason = data.candidates?.[0]?.finishReason;
     // A cut-off or blocked JSON reply never parses; say why instead of failing later on a broken parse.
     if (request.json && finishReason && finishReason !== 'STOP') {
-      const used = data.usageMetadata?.candidatesTokenCount ?? 0;
-      throw new Error(`Gemini ${request.feature} stopped: ${finishReason} (${used}/${request.max_tokens} tokens)`);
+      const { candidatesTokenCount = 0, thoughtsTokenCount = 0 } = data.usageMetadata ?? {};
+      const used = candidatesTokenCount + thoughtsTokenCount;
+      throw new Error(`Gemini ${request.feature} stopped: ${finishReason} (${used}/${maxOutputTokens} tokens)`);
     }
     const content = (data.candidates?.[0]?.content?.parts ?? [])
       .filter((part) => !part.thought)

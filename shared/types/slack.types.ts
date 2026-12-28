@@ -36,6 +36,16 @@ export type SlackFile = Partial<Record<SlackFileThumb, string>> & {
 
 export type SlackFileType = GmailFileType | 'image';
 
+export interface SlackAttachment {
+  from_url?: string;
+  title?: string;
+  text?: string;
+  author_name?: string;
+  author_subname?: string;
+  is_msg_unfurl?: boolean;
+  is_reply_unfurl?: boolean;
+}
+
 export interface SlackMessage {
   ts?: string;
   text?: string;
@@ -43,6 +53,7 @@ export interface SlackMessage {
   subtype?: string;
   bot_id?: string;
   files?: SlackFile[];
+  attachments?: SlackAttachment[];
 }
 
 export interface SlackSharedFile {
@@ -84,6 +95,10 @@ export interface SlackPage {
 
 export interface SlackConversationsPage extends SlackPage {
   channels?: SlackConversation[];
+}
+
+export interface SlackMembersPage extends SlackPage {
+  members?: string[];
 }
 
 export interface SlackSearchMatch extends SlackMessage {

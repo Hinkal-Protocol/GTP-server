@@ -1,4 +1,4 @@
-import { CHECK_STATE, QUESTION_DECISION, REQUEST_STATUS } from '@gtp/shared';
+import { CHECK_STAGE, CHECK_STATE, QUESTION_DECISION, REQUEST_STATUS } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { CHECK_STALE_MS, USAGE_NOTICE_EVERY_MS } from '@/constants';
 import { Logger } from '@/functions/utils';
@@ -55,9 +55,15 @@ export const noteUsageBack = async (payer: string): Promise<void> => {
     const now = new Date();
     const balance = await peekBalance(payer);
     if (!canStartCheck(balance, now)) return;
+    const analyzing = {
+      'check.state': CHECK_STATE.running,
+      'check.stage': { $ne: CHECK_STAGE.proving },
+      'check.aliveAt': { $gte: new Date(now.getTime() - CHECK_STALE_MS) },
+    };
     const blocked = await checkNeedRequests({
       ...askedByFilter(payer),
-      status: REQUEST_STATUS.accepted,
+      status: { $in: [REQUEST_STATUS.accepted, REQUEST_STATUS.running] },
+      questions: { $not: { $elemMatch: analyzing } },
       checkBlockedAt: { $ne: null },
       checkUnblockedAt: null,
     });

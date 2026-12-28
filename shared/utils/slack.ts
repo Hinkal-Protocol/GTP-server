@@ -11,14 +11,19 @@ import {
   SLACK_FILE_WORD_PREFIX_MIN,
   SLACK_FILES_HOST,
   SLACK_FILES_ORIGIN_HOST,
+  SLACK_GROUP_LABEL,
   SLACK_PARTICIPANT_TITLE,
   SLACK_PERSON_PREFIX,
+  SLACK_PREVIEW_LABEL,
+  SLACK_PREVIEW_TEXT_MAX,
+  SLACK_PREVIEWS_MAX,
   SLACK_SUBJECT_MENTION,
   SLACK_THREAD_BROADCAST,
 } from '../constants';
 import type {
   EvidenceItem,
   GmailFileType,
+  SlackAttachment,
   SlackConversation,
   SlackFile,
   SlackFileShare,
@@ -31,7 +36,7 @@ import { cleanFileName } from './text';
 
 export const slackConversationLabel = (conversation: SlackConversation): string => {
   if (conversation.is_im) return 'dm';
-  if (conversation.is_mpim) return 'group-dm';
+  if (conversation.is_mpim) return SLACK_GROUP_LABEL;
   return `#${conversation.name ?? conversation.id}`;
 };
 
@@ -180,8 +185,39 @@ export const slackFileLine = (file: SlackFile): string => {
   return `${SLACK_FILE_LABEL} "${name}"${title && title !== name ? `, titled "${title}"` : ''}, ${kind}]`;
 };
 
+const previewText = (text: string | undefined): string =>
+  (text ?? '')
+    .replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
+    .replace(/[[\]"]/g, '')
+    .trim()
+    .slice(0, SLACK_PREVIEW_TEXT_MAX);
+
+const previewHost = (address: string | undefined): string | null => {
+  try {
+    return new URL(address ?? '').hostname.replace(/^www\./, '') || null;
+  } catch {
+    return null;
+  }
+};
+
+const slackPreviewLine = (attachment: SlackAttachment): string => {
+  const host = previewHost(attachment.from_url);
+  const title = previewText(attachment.title);
+  const text = previewText(attachment.text);
+  if (!host || attachment.is_msg_unfurl || attachment.is_reply_unfurl || (!title && !text)) return '';
+  const author = [attachment.author_name, attachment.author_subname].map(previewText).filter(Boolean).join(' ');
+  const parts = [host, author && `by ${author}`, title && `titled "${title}"`, text && `saying "${text}"`];
+  return `${SLACK_PREVIEW_LABEL} ${parts.filter(Boolean).join(', ')}]`;
+};
+
 export const slackMessageText = (message: SlackMessage): string =>
-  [...(message.files ?? []).map(slackFileLine), message.text?.trim() ?? ''].filter(Boolean).join('\n');
+  [
+    ...(message.files ?? []).map(slackFileLine),
+    message.text?.trim() ?? '',
+    ...(message.attachments ?? []).map(slackPreviewLine).filter(Boolean).slice(0, SLACK_PREVIEWS_MAX),
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 // Slack writes mentions as <@U123> or <@U123|name>; the subject's own become one marker the model can recognise.
 export const markSubjectMentions = (text: string, userId: string): string =>

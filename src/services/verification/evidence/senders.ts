@@ -45,12 +45,12 @@ const counterpartAddressOf = (item: WorkItem): string | null => {
 const isAttachment = (id: string): boolean => id.includes(ATTACHMENT_ID_MARK);
 
 const participantDomainsOf = (
-  item: WorkItem,
+  people: string[],
   ownAddresses: Set<string>,
   ownDomains: Set<string>,
 ): ParticipantDomain[] => {
   const domains = new Set(
-    item.participants
+    people
       .map(addressOf)
       .filter((address) => address.includes('@') && !ownAddresses.has(address))
       .map(domainOf),
@@ -93,9 +93,14 @@ export const withSenderSignals = (
   const signed = raw.map((rawEntry, index) => {
     const item = items[index];
     const contacts = contactAddressesOf(item, ownAddresses).map(signalsOf);
-    const entry = contacts.length ? { ...rawEntry, contacts } : rawEntry;
+    const groupDomains = participantDomainsOf(item.groupMembers ?? [], ownAddresses, ownDomains);
+    const entry = {
+      ...rawEntry,
+      ...(contacts.length > 0 && { contacts }),
+      ...(groupDomains.length > 0 && { participantDomains: groupDomains }),
+    };
     if (item.provider === 'granola') {
-      const participantDomains = participantDomainsOf(item, ownAddresses, ownDomains);
+      const participantDomains = participantDomainsOf(item.participants, ownAddresses, ownDomains);
       return participantDomains.length ? { ...entry, participantDomains } : entry;
     }
     const address = counterpartAddressOf(item);

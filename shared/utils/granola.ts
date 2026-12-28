@@ -1,6 +1,9 @@
 import {
+  GRANOLA_AUDIO_LABEL,
   GRANOLA_MEETING_ID,
   GRANOLA_MEETING_SUMMARY_MAX,
+  GRANOLA_OTHERS_LABEL,
+  GRANOLA_RECORDER_LABEL,
   GRANOLA_SPEAKER_LINE,
   GRANOLA_TRANSCRIPT_TITLE,
 } from '../constants';
@@ -124,11 +127,18 @@ export const parseGranolaMeetings = (text: string, requestedIds: string[]): Gran
   return notes as GranolaMeetingNote[];
 };
 
+// Granola writes "Microphone: text" and "System audio (Name): text"; this gives each text a speaker line above it.
+const withSpeakerLines = (transcript: string): string =>
+  transcript.replace(GRANOLA_AUDIO_LABEL, (_label, source: string, name?: string) => {
+    if (name) return `${GRANOLA_SPEAKER_LINE.test(`${name}:`) ? `${name}:` : GRANOLA_OTHERS_LABEL}\n`;
+    return `${source === 'Microphone' ? GRANOLA_RECORDER_LABEL : GRANOLA_OTHERS_LABEL}\n`;
+  });
+
 export const granolaTranscriptOf = (text: string, meetingId: string): string | null => {
   try {
     const transcript = JSON.parse(text) as GranolaTranscript;
     const matches = transcript.id?.toLowerCase() === meetingId.toLowerCase();
-    return matches && typeof transcript.transcript === 'string' ? transcript.transcript : null;
+    return matches && typeof transcript.transcript === 'string' ? withSpeakerLines(transcript.transcript) : null;
   } catch {
     return null;
   }

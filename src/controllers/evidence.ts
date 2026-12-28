@@ -62,7 +62,7 @@ const askerQueries = (asker: { email: string }): string[] =>
 export const gmailQueries = (req: Request, res: Response) =>
   evidenceSelection(req, res, gmailHeadersOf, async (found, question, headers) => {
     const asker = askerOf(found, question);
-    const prior = await priorFor(found, question);
+    const prior = await priorFor(found);
     const queries = await searchQueriesFor(
       questionOf(question),
       headers,
@@ -82,7 +82,7 @@ export const slackQueries = (req: Request, res: Response) =>
     async (found, question) => ({
       queries: await slackQueriesFor(
         questionOf(question),
-        await priorFor(found, question),
+        await priorFor(found),
         question.exclusions,
         question.depth,
         question.document?.files.map((file) => file.name) ?? [],
@@ -96,22 +96,20 @@ export const pickGmailMessages = (req: Request, res: Response) =>
       questionOf(question),
       headers,
       askerOf(found, question),
-      await priorFor(found, question),
+      await priorFor(found),
       question.exclusions,
       question.depth,
     ),
   }));
 
 export const pickGranolaMeetings = (req: Request, res: Response) =>
-  evidenceSelection(req, res, granolaMeetingsOf, async (found, question, meetings) => {
-    const ids = await pickMeetings(
+  evidenceSelection(req, res, granolaMeetingsOf, async (found, question, meetings) => ({
+    ids: await pickMeetings(
       questionOf(question),
       meetings,
       askerOf(found, question),
-      await priorFor(found, question),
+      await priorFor(found),
       question.exclusions,
       question.depth,
-    );
-    Logger.log(`[granola-debug] pick question=${question.questionId} listed=${meetings.length} picked=${ids.length}`);
-    return { ids };
-  });
+    ),
+  }));

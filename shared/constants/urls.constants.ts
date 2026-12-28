@@ -6,7 +6,7 @@ const WEB_ORIGINS: Record<DeploymentMode, string> = {
   [DEPLOYMENT_MODES.production]: 'https://askgtp.com',
 };
 
-const SERVER_URLS: Record<DeploymentMode, string> = {
+export const SERVER_URLS: Record<DeploymentMode, string> = {
   [DEPLOYMENT_MODES.development]: 'http://localhost:7090',
   [DEPLOYMENT_MODES.staging]: 'https://api-staging.askgtp.com',
   [DEPLOYMENT_MODES.production]: 'https://api.askgtp.com',

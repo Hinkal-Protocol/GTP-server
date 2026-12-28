@@ -65,6 +65,7 @@ import {
   SLACK_FILES_HOST,
   SLACK_FILES_MAX,
   SLACK_FILES_ORIGIN_HOST,
+  SLACK_MEMBERS_METHOD,
   SLACK_PEOPLE_METHOD,
   SLACK_PERSON_PREFIX,
   SLACK_SUBJECT_MENTION,
@@ -83,6 +84,7 @@ import {
   slackFileTypeOf,
   slackFileUrl,
   slackImageTypeOf,
+  type SlackMembersPage,
   slackMessageText,
   slackMessageToEvidence,
   slackParticipant,
@@ -145,6 +147,7 @@ export const newEvidenceStore = (): EvidenceStore => ({
     texts: new Map(),
     parentOf: new Map(),
     people: new Map(),
+    members: new Map(),
     files: new Map(),
     fileInfos: new Map(),
     searchedFiles: new Map(),
@@ -215,6 +218,7 @@ const SLACK_PARAMS: Record<string, string[]> = {
   'users.conversations': ['types', 'limit', 'exclude_archived', 'cursor'],
   'search.messages': ['query', 'count', 'page', 'sort', 'sort_dir'],
   [SLACK_PEOPLE_METHOD]: ['user'],
+  [SLACK_MEMBERS_METHOD]: ['channel', 'limit'],
   [SLACK_FILE_INFO_METHOD]: ['file'],
   [SLACK_FILE_SEARCH_METHOD]: ['query', 'count', 'page', 'sort', 'sort_dir'],
 };
@@ -500,6 +504,13 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
     return;
   }
 
+  if (method === SLACK_MEMBERS_METHOD) {
+    const { members = [] } = parse<SlackMembersPage>(body, EVIDENCE_ERRORS.slackBadResponse);
+    const conversation = slack.conversations.get(url.searchParams.get('channel') ?? '');
+    if (conversation?.is_mpim) slack.members.set(`slack-${conversation.id}`, members);
+    return;
+  }
+
   if (method === SLACK_FILE_INFO_METHOD) {
     const { file } = parse<SlackFileInfo>(body, EVIDENCE_ERRORS.slackBadResponse);
     if (!file?.id || file.id !== url.searchParams.get('file')) throw new Error(EVIDENCE_ERRORS.slackBadResponse);
@@ -533,7 +544,12 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
     const item = slackMessageToEvidence(message, conversation, slack.teamName ?? SLACK_DEFAULT_TEAM_NAME, userId);
     if (!item) return;
     const threadTs = slackThreadTs(message.permalink) ?? message.ts;
-    slack.items.set(item.id, { ...item, thread: `slack-${conversation.id}-${threadTs}` });
+    const isOutsideAuthor = sharedWithTeam && Boolean(message.team) && message.team !== teamId;
+    slack.items.set(item.id, {
+      ...item,
+      thread: `slack-${conversation.id}-${threadTs}`,
+      ...(isOutsideAuthor && { outsideAuthor: true }),
+    });
     if (threadTs && threadTs !== message.ts) slack.parentOf.set(item.id, `${conversation.id}-${threadTs}`);
   };
   for (const match of parse<SlackSearchPage>(body, EVIDENCE_ERRORS.slackBadResponse).messages?.matches ?? []) {
@@ -859,10 +875,17 @@ const withThreadStart = (item: EvidenceItem, { slack }: EvidenceStore, kept: Set
   return { ...item, body: `${item.body}\n\n${SLACK_THREAD_CONTEXT_LABEL}, written by ${author}:\n${text}` };
 };
 
-const withSlackPerson = (item: EvidenceItem, { slack }: EvidenceStore): EvidenceItem => {
+const withSlackPeople = (item: EvidenceItem, { slack }: EvidenceStore): EvidenceItem => {
   const [first, ...rest] = item.participants;
   const id = slackPersonId(first);
-  return id ? { ...item, participants: [slackParticipant(id, slack.people.get(id)), ...rest] } : item;
+  const groupMembers = (slack.members.get(item.conversation ?? '') ?? [])
+    .filter((member) => member !== slack.userId && member !== id)
+    .map((member) => slackParticipant(member, slack.people.get(member)));
+  return {
+    ...item,
+    ...(id && { participants: [slackParticipant(id, slack.people.get(id)), ...rest] }),
+    ...(groupMembers.length > 0 && { groupMembers }),
+  };
 };
 
 interface SlackFileSource {
@@ -891,7 +914,7 @@ const sharedMessageItem = (
   if (!conversation || !slack.userId || !threadStarts.has(id)) return null;
   const item = slackMessageToEvidence(message, conversation, slack.teamName ?? SLACK_DEFAULT_TEAM_NAME, slack.userId);
   if (!item) return null;
-  return withSlackPerson({ ...item, thread: `slack-${conversationId}-${threadTs}` }, store);
+  return withSlackPeople({ ...item, thread: `slack-${conversationId}-${threadTs}` }, store);
 };
 
 const searchedFileItem = (store: EvidenceStore, { file, conversationId }: SlackSearchedFile): EvidenceItem | null => {
@@ -904,7 +927,7 @@ const searchedFileItem = (store: EvidenceStore, { file, conversationId }: SlackS
   const item = slackMessageToEvidence(message, conversation, slack.teamName ?? SLACK_DEFAULT_TEAM_NAME, slack.userId);
   if (!item || predatesSubject(item, slack.firstOwnMs)) return null;
   const threadTs = share?.thread_ts ?? share?.ts;
-  return withSlackPerson(threadTs ? { ...item, thread: `slack-${conversationId}-${threadTs}` } : item, store);
+  return withSlackPeople(threadTs ? { ...item, thread: `slack-${conversationId}-${threadTs}` } : item, store);
 };
 
 const toSlackFileItems = async ({
@@ -1015,7 +1038,7 @@ const githubRepositoryRecords = (github: EvidenceStore['github']): GithubReposit
   });
 };
 
-export const buildEvidence = async (store: EvidenceStore): Promise<ProvenEvidence> => {
+export const buildEvidence = async (store: EvidenceStore, accountName?: string): Promise<ProvenEvidence> => {
   const { gmail, github, slack, granola } = store;
   const { mailboxes } = gmail;
   const gmailUsed = mailboxes.size > 0 || gmail.items.size > 0;
@@ -1039,7 +1062,7 @@ export const buildEvidence = async (store: EvidenceStore): Promise<ProvenEvidenc
   if (slack.touched) {
     const kept = [...slack.items.values()].filter((item) => !predatesSubject(item, slack.firstOwnMs));
     const keptIds = new Set(kept.map((item) => item.id));
-    const messages = kept.map((item) => withSlackPerson(withThreadStart(item, store, keptIds), store));
+    const messages = kept.map((item) => withSlackPeople(withThreadStart(item, store, keptIds), store));
     evidence.push(...messages, ...(await slackFileItems(store, new Map(messages.map((item) => [item.id, item])))));
   }
   const own = new Set([...mailboxes, granola.email].filter(Boolean));
@@ -1052,12 +1075,13 @@ export const buildEvidence = async (store: EvidenceStore): Promise<ProvenEvidenc
     for (const { name, email } of meeting.participants) if (own.has(email.toLowerCase())) addSelfName(store, name);
   }
   addSelfName(store, github.login);
+  const accountSelfName = nameLike(accountName);
 
   const newest = evidence.sort((a, b) => b.at.localeCompare(a.at)).slice(0, EVIDENCE_MAX_ITEMS);
   return {
     items: newest.map(toWorkItem),
     ownEmails: [...mailboxes],
-    subjectNames: [...store.selfNames],
+    subjectNames: [...new Set([...(accountSelfName ? [accountSelfName] : []), ...store.selfNames])],
     accounts: provenAccounts(store),
     searched: [
       ...(gmailUsed ? ['gmail' as const] : []),

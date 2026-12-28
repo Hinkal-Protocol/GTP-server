@@ -69,6 +69,7 @@ interface StoredEvidence {
     texts: Array<[string, { text: string; user?: string }]>;
     parentOf: Array<[string, string]>;
     people?: Array<[string, SlackPerson]>;
+    members?: Array<[string, string[]]>;
     files?: Array<[string, SlackSharedFile]>;
     fileInfos?: Array<[string, SlackFile]>;
     searchedFiles?: Array<[string, SlackSearchedFile]>;
@@ -115,6 +116,7 @@ const toStored = ({ seen, selfNames, gmail, github, slack, granola }: EvidenceSt
     texts: [...slack.texts],
     parentOf: [...slack.parentOf],
     people: [...slack.people],
+    members: [...slack.members],
     files: [...slack.files],
     fileInfos: [...slack.fileInfos],
     searchedFiles: [...slack.searchedFiles],
@@ -161,6 +163,7 @@ const fromStored = ({ seen, selfNames, gmail, github, slack, granola }: StoredEv
     texts: new Map(slack.texts),
     parentOf: new Map(slack.parentOf),
     people: new Map(slack.people ?? []),
+    members: new Map(slack.members ?? []),
     files: new Map(slack.files ?? []),
     fileInfos: new Map(slack.fileInfos ?? []),
     searchedFiles: new Map(slack.searchedFiles ?? []),

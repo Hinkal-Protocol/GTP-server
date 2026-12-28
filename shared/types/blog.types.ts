@@ -131,6 +131,12 @@ export interface BlogPost extends BlogPostSummary, BlogPostContent {
   more: BlogPostSummary[];
 }
 
+export interface BlogTextPart {
+  text: string;
+  to?: string;
+  href?: string;
+}
+
 export interface BlogPostInput extends Omit<BlogPostSummary, 'publishedAt' | 'updatedAt'>, BlogPostContent {
   publishedAt: string;
   published: boolean;

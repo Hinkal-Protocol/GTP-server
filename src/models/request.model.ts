@@ -160,7 +160,6 @@ const questionSchema = new Schema<QuestionRecord>(
     shares: { type: [shareSchema], default: undefined },
     memo: { ...encryptedString, default: null }, // private: never put in a client view
     connected: { type: [String], default: undefined }, // private: sources the answerer's proofs came from, for admin usage
-    relatedQuestionIds: { type: [String], default: undefined }, // earlier questions whose memos this one uses
     addedAt: { type: Date, default: null },
     askedByEmail: { type: String, default: null, lowercase: true },
     askedByName: { type: String, default: null },

@@ -110,6 +110,7 @@ export interface IncomingRequest {
   isRequester?: boolean;
   language?: string;
   checkBlocked?: boolean;
+  checkRunning?: boolean;
   checkUnblocked?: boolean;
   undelivered?: boolean;
 }

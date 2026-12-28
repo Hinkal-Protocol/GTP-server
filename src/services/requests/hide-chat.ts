@@ -4,7 +4,7 @@ import { ASKER_OUTCOME, CHECK_STALE_MS } from '@/constants';
 import { DraftModel, RequestModel } from '@/models';
 import type { AccountDocument, RequestDocument } from '@/types';
 import { touched } from './activity';
-import { checkStatusOf } from './check-state';
+import { isAnalyzing } from './check-state';
 import { hasOpenQuestions } from './invite';
 import { sendAskerEmail } from './notifications';
 import { askerScope, chatFilter, inboxFilter } from './requests';
@@ -48,13 +48,7 @@ const closeOpen = async (row: RequestDocument, decision: QuestionDecision): Prom
 };
 
 // A running check can't be stopped, so its answer would still land after the delete. Proving still can be.
-const checking = (rows: RequestDocument[]): boolean =>
-  rows.some((row) =>
-    row.questions.some((question) => {
-      const status = checkStatusOf(question);
-      return status?.state === CHECK_STATE.running && status.stage !== CHECK_STAGE.proving;
-    }),
-  );
+const checking = (rows: RequestDocument[]): boolean => rows.some((row) => row.questions.some(isAnalyzing));
 
 export const hideChatForAsker = async (found: RequestDocument, owner: string): Promise<boolean> => {
   const rows = await RequestModel.find({

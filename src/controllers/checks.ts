@@ -7,15 +7,9 @@ import {
   type AnalyzeInput,
   API_ERROR_CODES,
   CHECK_EXCLUSIONS_MAX_LENGTH,
-  CHECK_LOG_CALLS,
-  CHECK_LOG_EVENTS,
-  CHECK_LOG_FIELDS,
-  CHECK_LOG_MAX_ENTRIES,
   CHECK_PAYER,
   CHECK_STAGE,
   CHECK_STATE,
-  type CheckLogEntry,
-  type CheckLogsInput,
   type CheckPayerStatus,
   type CheckRun,
   type EvidenceSourceId,
@@ -330,39 +324,6 @@ export const keepCheckAlive = async (req: Request, res: Response) => {
 };
 
 const KNOWN_SOURCES = new Set<string>(Object.values(AccountId));
-
-const LOGGABLE_WORDS = new Set<string>([...KNOWN_SOURCES, ...CHECK_LOG_CALLS]);
-
-const isSafeLogValue = (value: unknown): boolean =>
-  typeof value === 'boolean' || Number.isFinite(value) || (typeof value === 'string' && LOGGABLE_WORDS.has(value));
-
-const checkLogLine = (entry: Partial<CheckLogEntry> | null, questionIds: string[]): string | null => {
-  const event = CHECK_LOG_EVENTS.find((known) => known === entry?.event);
-  if (!event) return null;
-  const about = questionIds.find((id) => id === entry?.questionId) ?? questionIds.join(',');
-  const values = CHECK_LOG_FIELDS.filter((field) => isSafeLogValue(entry?.values?.[field])).map(
-    (field) => `${field}=${entry?.values?.[field]}`,
-  );
-  return `[granola-debug] web ${event} question=${about} ${values.join(' ')}`;
-};
-
-export const logCheckEvents = async (req: Request, res: Response) => {
-  try {
-    const target = await subjectRequest(req, res);
-    if (!target) return undefined;
-    const { entries } = (req.body ?? {}) as Partial<CheckLogsInput>;
-    const questionIds = target.found.questions.map(({ questionId }) => questionId);
-    (Array.isArray(entries) ? entries.slice(0, CHECK_LOG_MAX_ENTRIES) : [])
-      .map((entry) => checkLogLine(entry, questionIds))
-      .filter((line) => line !== null)
-      .forEach((line) => Logger.log(line));
-    return res.status(HttpStatus.Ok).json({ ok: true });
-  } catch {
-    Logger.error('writing the browser check logs failed');
-    return res.status(HttpStatus.ServerError).json({ error: ERROR_MESSAGES.unexpected });
-  }
-};
-
 const unreadSources = (unread: unknown): EvidenceSourceId[] =>
   Array.isArray(unread)
     ? [...new Set(unread.filter((source): source is EvidenceSourceId => KNOWN_SOURCES.has(source)))]
@@ -412,9 +373,6 @@ export const sealProofs = async (req: Request, res: Response) => {
         return res.status(HttpStatus.BadRequest).json({ error: ERROR_MESSAGES.unexpected });
       }
       ingestProofs(store, proofs, session.googleSub);
-      Logger.log(
-        `[granola-debug] seal question=${question.questionId} proofs=${proofs.length} proofsSoFar=${store.seen.size} meetingsSoFar=${store.granola.meetings.size} transcriptsSoFar=${store.granola.transcripts.size}`,
-      );
       return res
         .status(HttpStatus.Ok)
         .json({ sealed: await sealEvidence(store, binding) } satisfies SealProofsResponse);

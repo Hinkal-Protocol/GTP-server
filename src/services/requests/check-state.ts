@@ -14,11 +14,12 @@ import {
   type CheckStatus,
   QUESTION_DECISION,
   REQUEST_STATUS,
+  type RequestStatus,
 } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { CHECK_STALE_MS, REQUEST_ERRORS } from '@/constants';
 import { RequestModel } from '@/models';
-import type { CheckRecord, QuestionRecord } from '@/types';
+import type { CheckRecord, QuestionRecord, RequestDocument } from '@/types';
 import { touched } from './activity';
 
 const isStale = (check: CheckRecord): boolean => Date.now() - (check.aliveAt?.getTime() ?? 0) > CHECK_STALE_MS;
@@ -33,6 +34,23 @@ export const checkStatusOf = (question: QuestionRecord): CheckStatus | null => {
     ? { state: CHECK_STATE.failed, error: REQUEST_ERRORS.checkInterrupted }
     : { state: CHECK_STATE.running, stage: check.stage ?? null };
 };
+
+export const isAnalyzing = (question: QuestionRecord): boolean => {
+  const status = checkStatusOf(question);
+  return status?.state === CHECK_STATE.running && status.stage !== CHECK_STAGE.proving;
+};
+
+export const hasRunningCheck = ({ questions }: Pick<RequestDocument, 'questions'>): boolean =>
+  questions.some(
+    (question) =>
+      question.decision === QUESTION_DECISION.accepted && checkStatusOf(question)?.state === CHECK_STATE.running,
+  );
+
+export const isCheckBlocked = (request: Pick<RequestDocument, 'checkBlockedAt' | 'questions'>): boolean =>
+  Boolean(request.checkBlockedAt) && !hasRunningCheck(request);
+
+export const liveStatusOf = ({ status, questions }: Pick<RequestDocument, 'status' | 'questions'>): RequestStatus =>
+  status === REQUEST_STATUS.running && !questions.some(isAnalyzing) ? REQUEST_STATUS.accepted : status;
 
 const setCheck = async (requestId: string, questionId: string, check: CheckRecord | null): Promise<void> => {
   await RequestModel.updateOne(
@@ -99,8 +117,7 @@ export const markCheckRunning = async (
     {
       $set: {
         'questions.$.check': { state: CHECK_STATE.running, stage, aliveAt: new Date(), error: null, runId },
-        checkBlockedAt: null,
-        checkUnblockedAt: null,
+        ...(stage === CHECK_STAGE.proving && { checkBlockedAt: null, checkUnblockedAt: null }),
         ...(choice && {
           'questions.$.depth': choice.depth,
           'questions.$.paidBy': choice.paidBy,

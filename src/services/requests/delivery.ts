@@ -18,10 +18,13 @@ export const rememberInviteMessage = async (requestId: string, messageId: string
 const usesGtp = async ({ subjectGoogleSub, subjectEmail }: RequestDocument): Promise<boolean> =>
   Boolean(subjectGoogleSub) || Boolean(await AccountModel.exists({ email: subjectEmail.trim().toLowerCase() }));
 
-const giveUp = async (filter: ReturnType<typeof waitingOn> | { requestId: string }): Promise<void> => {
+const giveUp = async (filter: ReturnType<typeof waitingOn> | { requestId: string }, bouncedId = ''): Promise<void> => {
   const found = await RequestModel.findOneAndUpdate(
-    { ...unopened, ...filter, 'deliveredMessageIds.0': trusted({ $exists: false }) },
-    { $set: { undeliveredAt: new Date(), deliveryDelayedAt: null, ...touched() } },
+    { ...unopened, ...filter, deliveredMessageIds: trusted({ $not: { $elemMatch: { $ne: bouncedId } } }) },
+    {
+      $set: { undeliveredAt: new Date(), deliveryDelayedAt: null, ...touched() },
+      $pull: { deliveredMessageIds: bouncedId },
+    },
     { new: true },
   );
   if (!found || (await usesGtp(found))) return;
@@ -39,7 +42,8 @@ const giveUp = async (filter: ReturnType<typeof waitingOn> | { requestId: string
   );
 };
 
-export const markUndelivered = (messageId: string): Promise<void> => giveUp(waitingOn(messageId));
+export const markUndelivered = (messageId: string): Promise<void> =>
+  giveUp(waitingOn(messageId), normalized(messageId));
 
 export const markNotSent = (requestId: string): Promise<void> => giveUp({ requestId });
 
@@ -55,7 +59,11 @@ export const markDelivered = async (messageId: string): Promise<void> => {
     { inviteMessageIds: normalized(messageId) },
     {
       $addToSet: { deliveredMessageIds: normalized(messageId) },
-      $set: { deliveryDelayedAt: null, undeliveredAt: null },
+      $set: { deliveryDelayedAt: null },
     },
+  );
+  await RequestModel.updateOne(
+    { inviteMessageIds: normalized(messageId), status: REQUEST_STATUS.pendingInvite },
+    { $set: { undeliveredAt: null } },
   );
 };

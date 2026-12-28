@@ -116,6 +116,7 @@ export const PERSONAL_EMAIL_DOMAINS = new Set([
 ]);
 
 export const SECOND_LEVEL_SUFFIX = /^(?:ac|co|com|edu|gov|ltd|net|org|plc)\.[a-z]{2}$/;
+export const GROUP_DOMAINS_SHOWN_BY = 'the email domain of everyone in the group';
 export const STATED_ROLES_MAX = 5;
 export const ROLE_TEXT_MAX = 80;
 export const SLACK_TITLE_LIKE = /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}.,'&/+_-]*(?: [\p{L}\p{M}\p{N}.,'&/+_-]+){0,5}$/u;
