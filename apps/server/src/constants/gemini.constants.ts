@@ -17,6 +17,6 @@ export const MIN_CHARS_PER_TOKEN = 1;
 export const GEMINI_USD_KEYS = ['inputUsd', 'cachedUsd', 'outputUsd', 'thinkingUsd', 'usd'] as const;
 // USD per 1M tokens for GEMINI_MODEL, newest first, each applying to calls made from its date: https://cloud.google.com/model-garden/pricing
 export const GEMINI_USD_PER_MILLION = [
-  { from: new Date('2027-01-01T00:00:00Z'), input: 1.5, cached: 0.15, output: 7.5 },
+  { from: new Date('2026-12-29T00:00:00Z'), input: 1.5, cached: 0.15, output: 7.5 },
   { from: new Date(0), input: 0.75, cached: 0.075, output: 3.75 },
 ] as const;

@@ -1,13 +1,14 @@
-import { CHECK_STAGE, CHECK_STATE, QUESTION_DECISION, REQUEST_STATUS } from '@gtp/shared';
+import { CHECK_STAGE, CHECK_STATE, QUESTION_DECISION, REQUEST_STATUS, sleep } from '@gtp/shared';
 import { trusted } from 'mongoose';
-import { CHECK_STALE_MS, USAGE_NOTICE_EVERY_MS } from '@/constants';
+import { CANCEL_SETTLE_MS, CHECK_STALE_MS, USAGE_NOTICE_EVERY_MS } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { RequestModel } from '@/models';
-import { peekBalance } from '@/services/usage/balances';
-import { askedByFilter, canStartCheck } from '@/services/usage/spend';
+import { peekBalance, releaseHold } from '@/services/usage/balances';
+import { askedByFilter, canPayForCheck, canStartCheck } from '@/services/usage/spend';
 import type { RequestDocument } from '@/types';
 import { touched } from './activity';
-import { acceptedQuestions, checkNeedRequests, checkNeedsOf } from './invite';
+import { checkStatusOf, isAnalyzing } from './check-state';
+import { acceptedQuestions, checkNeedRequests, checkNeedsOf, isCommitted } from './invite';
 import { sendUsageBackEmail, sendUsageBlockedEmail } from './notifications';
 
 export const sendDueUsageNotice = async (requestId: string): Promise<void> => {
@@ -50,6 +51,15 @@ export const noteCheckBlockedForUsage = async (requestId: string): Promise<void>
   }
 };
 
+const markUnblocked = (requestId: string, at: Date): Promise<RequestDocument | null> =>
+  RequestModel.findOneAndUpdate(
+    { requestId, checkBlockedAt: trusted({ $ne: null }), checkUnblockedAt: null },
+    { $set: { checkUnblockedAt: at, usageNoticeDue: false, ...touched() } },
+    { new: true },
+  )
+    .lean<RequestDocument>()
+    .exec();
+
 export const noteUsageBack = async (payer: string): Promise<void> => {
   try {
     const now = new Date();
@@ -70,15 +80,42 @@ export const noteUsageBack = async (payer: string): Promise<void> => {
     const runnable = blocked.filter((request) => canStartCheck(balance, now, checkNeedsOf(request)));
     await Promise.all(
       runnable.map(async ({ requestId }) => {
-        const found = await RequestModel.findOneAndUpdate(
-          { requestId, checkUnblockedAt: null },
-          { $set: { checkUnblockedAt: now, ...touched() } },
-          { new: true },
-        ).lean<RequestDocument>();
+        const found = await markUnblocked(requestId, now);
         if (found) await sendUsageBackEmail(found);
       }),
     );
   } catch (error) {
     Logger.error('noting usage back failed:', error);
+  }
+};
+
+// Cancelling all questions sends one cancel per question, so wait for the rest: there may be nothing left to check
+const emailOnceCancelsSettle = async (requestId: string, unblockedAt: Date): Promise<void> => {
+  await sleep(CANCEL_SETTLE_MS);
+  const found = await RequestModel.findOne({ requestId, checkUnblockedAt: unblockedAt }).lean<RequestDocument>();
+  if (!found || !isCommitted(found)) return;
+  const needsRun = acceptedQuestions(found).some(
+    (question) => !question.artifact && checkStatusOf(question)?.state !== CHECK_STATE.running,
+  );
+  if (needsRun) await sendUsageBackEmail(found);
+};
+
+export const noteQuestionCancelled = async (
+  request: RequestDocument,
+  questionId: string,
+  payer: string | null,
+): Promise<void> => {
+  try {
+    await releaseHold(questionId);
+    const waiting = request.checkBlockedAt && !request.checkUnblockedAt && isCommitted(request);
+    if (!payer || !waiting || request.questions.some(isAnalyzing)) return;
+    const now = new Date();
+    if (!canPayForCheck(await peekBalance(payer), now, checkNeedsOf(request))) return;
+    if (!(await markUnblocked(request.requestId, now))) return;
+    emailOnceCancelsSettle(request.requestId, now).catch((error: unknown) =>
+      Logger.error('emailing after a cancelled question failed:', error),
+    );
+  } catch (error) {
+    Logger.error('noting a cancelled question failed:', error);
   }
 };

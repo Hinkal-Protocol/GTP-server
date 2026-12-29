@@ -91,6 +91,7 @@ import { shareLinkOf } from '@/services/share/share-link';
 import { PERSONAL_SPACE, type Space, spaceOf } from '@/services/teams/space';
 import { teamFacesOf } from '@/services/teams/teams';
 import { usageRevisionOf } from '@/services/usage/balances';
+import { askerPayerOf } from '@/services/usage/payer';
 import { teamPayer } from '@/services/usage/spend';
 import { recordUtmActivity } from '@/services/utm/utm';
 import {
@@ -123,7 +124,7 @@ import {
   waitingContactCount,
   waitingInChat,
 } from '@/services/requests/requests';
-import { sendDueUsageNotice } from '@/services/requests/usage-notice';
+import { noteQuestionCancelled, sendDueUsageNotice } from '@/services/requests/usage-notice';
 import type { AccountDocument, QuestionRecord, RequestDocument, RequestFileDocument } from '@/types';
 import { compilePredicate } from '@/services/verification/predicate/compile-predicate';
 
@@ -1117,6 +1118,7 @@ export const cancelQuestion = async (req: Request, res: Response) => {
       await RequestModel.updateOne({ requestId: updated.requestId }, { $set: { status: REQUEST_STATUS.completed } });
       updated.status = REQUEST_STATUS.completed;
     }
+    await noteQuestionCancelled(updated, question.questionId, askerPayerOf(updated));
     await sendDueUsageNotice(updated.requestId);
     return res.status(HttpStatus.Ok).json({ status: liveStatusOf(updated) });
   } catch (error) {

@@ -33,10 +33,11 @@ export const saveCustomer = async (payer: string, customerId: string): Promise<s
   return (await balanceOf(payer)).stripeCustomerId ?? customerId;
 };
 
-export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<void> => {
+export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<boolean> => {
   const { payer, plan, start, end, subscriptionId, customerId } = period;
   const balance = await balanceOf(payer);
-  if (balance.periodStart?.getTime() === start.getTime()) return;
+  if (balance.plan && balance.subscriptionId !== subscriptionId) return false;
+  if (balance.periodStart?.getTime() === start.getTime()) return true;
   const { modifiedCount } = await UsageBalanceModel.updateOne(
     { payer, revision: balance.revision },
     {
@@ -58,10 +59,10 @@ export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<
   if (modifiedCount) {
     await settleUsage(payer);
     await noteUsageBack(payer);
-    return;
+    return true;
   }
   if (attempt >= USAGE_WRITE_RETRIES) throw new Error(`Starting a plan month for ${payer} lost a race`);
-  await startPlanPeriod(period, attempt + 1);
+  return startPlanPeriod(period, attempt + 1);
 };
 
 // Events of an older subscription can arrive late, so they never touch a newer one

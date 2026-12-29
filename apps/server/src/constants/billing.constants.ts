@@ -14,13 +14,14 @@ export const STRIPE_LOOKUP_KEYS: Record<PaidPlan, string> = {
   team: 'gtp_team_monthly',
 };
 
-export const PLAN_USAGE_SHARE = { personal: 0.4, pro: 0.5, team: 0.6 } as const;
+export const PLAN_USAGE_SHARE = { personal: 0.85, pro: 0.9, team: 0.95 } as const;
 
 export const PAYG_LOOKUP_KEY = 'gtp_payg_usage';
 export const PAYG_METER_EVENT = 'gtp_payg_usage';
-export const PAYG_MARKUP = 2.5;
+export const PAYG_USAGE_SHARE = 0.8;
+export const PAYG_MARKUP = 1 / PAYG_USAGE_SHARE;
 // Usage past every wallet is owed at this rate whatever the plan, and each wallet pays it at its own rate
-export const OVER_USD_RATE = 2.5;
+export const OVER_USD_RATE = 1 / PAYG_USAGE_SHARE;
 export const INCLUDED_USAGE_WALLETS: UsageWallet[] = ['monthly', 'gifted', 'free'];
 export const USAGE_WALLETS: UsageWallet[] = [...INCLUDED_USAGE_WALLETS, 'payg'];
 export const PAYG_METER_DECIMALS = 6;

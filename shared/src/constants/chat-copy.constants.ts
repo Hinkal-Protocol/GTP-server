@@ -191,7 +191,8 @@ export const CHAT_COPY = {
   checkBlockedMany: '{name} accepted the questions, but you don’t have enough usage left to run the check.',
   checkBlockedLimit:
     '{name} accepted, but the check can’t run because you’ve used {used} of your {limit} pay as you go limit, and what’s left doesn’t cover it.',
-  checkUnblocked: '{name} accepted, and you’ve added more usage since. The check runs once {name} runs it again.',
+  checkUnblocked:
+    '{name} accepted, and we’ve let them know they can try the check again. The check runs once {name} runs it again.',
   checkBlockedOverdue: '{name} accepted, but the check can’t run because your last pay-as-you-go payment failed.',
   blockedKeepPlan: 'Keep your {plan} plan and pay only for the extra you use, up to a monthly limit you set.',
   blockedTurnOn: 'Turn on pay as you go or upgrade your plan.',

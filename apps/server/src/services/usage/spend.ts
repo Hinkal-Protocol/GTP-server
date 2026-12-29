@@ -228,7 +228,7 @@ export const canStartScheduledPlan = (balance: UsageBalanceDocument, now: Date, 
   monthlyRoom(balance, now) <= needUsd &&
   scheduledPlanCovers(balance, now, needUsd);
 
-const canPayForCheck = (balance: UsageBalanceDocument, now: Date, needs: CheckNeed[]): boolean => {
+export const canPayForCheck = (balance: UsageBalanceDocument, now: Date, needs: CheckNeed[]): boolean => {
   const countHolds = needs.length > 0;
   return (
     canStartCheck(balance, now, needs, countHolds) ||

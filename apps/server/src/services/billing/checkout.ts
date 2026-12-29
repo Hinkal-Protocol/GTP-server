@@ -1,11 +1,11 @@
 import { type PaidPlan, PAY_AS_YOU_GO } from '@gtp/shared';
 import type Stripe from 'stripe';
-import { STRIPE_PORTAL_CONFIGURATION, STRIPE_TEAM_PORTAL_CONFIGURATION } from '@/constants';
+import { STRIPE_LIST_MAX, STRIPE_PORTAL_CONFIGURATION, STRIPE_TEAM_PORTAL_CONFIGURATION } from '@/constants';
 import { billingSettingsUrl, checkoutReturnUrl, pricingUrl } from '@/functions/http';
 import { balanceOf, peekBalance } from '@/services/usage/balances';
 import { isTeamPayer } from '@/services/usage/spend';
 import { saveCustomer, setPaygLimit } from './grants';
-import { paygPriceId, priceIdOf } from './prices';
+import { isPaidPlan, paygPriceId, priceIdOf } from './prices';
 import { stripe } from './stripe';
 
 const PAYMENT_METHODS: Stripe.Checkout.SessionCreateParams.AllowedPaymentMethodType[] = ['card', 'link'];
@@ -19,18 +19,31 @@ const customerFor = async (payer: string, email: string): Promise<string> => {
   return saved;
 };
 
+const expireUnpaidPlanCheckouts = async (customer: string, sessionId: string): Promise<void> => {
+  const { data } = await stripe.checkout.sessions.list({
+    customer,
+    status: 'open',
+    starting_after: sessionId,
+    limit: STRIPE_LIST_MAX,
+  });
+  const planCheckouts = data.filter(({ metadata }) => isPaidPlan(metadata?.kind));
+  await Promise.all(planCheckouts.map(({ id }) => stripe.checkout.sessions.expire(id)));
+};
+
 export const startCheckout = async (payer: string, email: string, kind: PaidPlan): Promise<string> => {
   const metadata = { payer, kind };
+  const customer = await customerFor(payer, email);
   const session = await stripe.checkout.sessions.create({
     ui_mode: 'embedded_page',
     mode: 'subscription',
     allowed_payment_method_types: PAYMENT_METHODS,
-    customer: await customerFor(payer, email),
+    customer,
     line_items: [{ price: await priceIdOf(kind), quantity: 1 }],
     return_url: checkoutReturnUrl(kind),
     metadata,
     subscription_data: { metadata, billing_mode: { type: 'flexible' } },
   });
+  await expireUnpaidPlanCheckouts(customer, session.id);
   return session.client_secret ?? '';
 };
 

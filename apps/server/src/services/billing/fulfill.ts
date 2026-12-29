@@ -10,7 +10,7 @@ import { endPayg, endPlan, markPaygCanceling, startPlanPeriod, syncPaygPeriod, u
 import { chargeDraftsOf, chargePaygDraft } from './invoices';
 import { reportPaygUsage } from './meter';
 import { planOfPrice } from './prices';
-import { stripe } from './stripe';
+import { cancelSubscription, stripe } from './stripe';
 import { recordUtmActivity } from '../utm/utm';
 
 const secondsToDate = (seconds: number): Date => new Date(seconds * 1000);
@@ -78,7 +78,7 @@ export const syncSubscription = async (subscriptionId: string): Promise<void> =>
   const plan = item ? await planOfPrice(item.price.id) : null;
   const paid = subscription.status === STRIPE_SUBSCRIPTION_STATUS.active && isPaid(subscription.latest_invoice);
   if (item && plan && paid) {
-    await startPlanPeriod({
+    const kept = await startPlanPeriod({
       payer,
       plan,
       start: secondsToDate(item.current_period_start),
@@ -86,6 +86,11 @@ export const syncSubscription = async (subscriptionId: string): Promise<void> =>
       subscriptionId,
       customerId: idOf(subscription.customer),
     });
+    if (!kept) {
+      Logger.error(`subscription ${subscriptionId} is a second paid plan; cancelling it, refund needed`);
+      await cancelSubscription(subscriptionId);
+      return;
+    }
     if (isTeamPayer(payer)) await activateTeam(teamIdOfPayer(payer), subscriptionId);
   }
   await updatePlan({

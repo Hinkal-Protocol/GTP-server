@@ -13,17 +13,17 @@ export const USAGE_RETRY_JITTER_MS = 20; // 20 ms
 export const HOLD_WRITE_RETRIES = REQUEST_QUESTIONS_MAX + USAGE_WRITE_RETRIES;
 export const HOLD_RETRY_JITTER_MS = 50;
 
-export const FREE_GRANT_USD = 6;
-export const ANON_IP_USD_PER_DAY = 0.5;
-export const CHECK_RESERVE_USD = 2;
-// GTP's own cost; $25 at the pay-as-you-go price
+export const FREE_GRANT_USD = 15;
+export const ANON_IP_USD_PER_DAY = 1;
+export const CHECK_RESERVE_USD = 4;
+// GTP's own cost; about $12.50 at the pay-as-you-go price
 export const OVERDRAFT_MAX_USD = 10;
 // A check's cost is estimated from the text extraction reads; tune these against gemini_usage
 export const CHECK_CHARS_PER_TOKEN = 3.6;
 export const CHECK_TOKENS_PER_FILE = 3000;
 export const CHECK_PROMPT_CACHED_SHARE = 0;
 export const CHECK_OUTPUT_PER_INPUT = 0.03;
-export const CHECK_OTHER_CALLS_USD = 0.25;
+export const CHECK_OTHER_CALLS_USD = 0.5;
 export const CHECK_COST_FACTOR = 1.15;
 
 export const USAGE_ERRORS = {
@@ -42,3 +42,4 @@ export const USAGE_ERRORS = {
 export const OVERDRAFT_FEATURES = ['policy', 'select', 'extract', 'memo'];
 
 export const USAGE_NOTICE_EVERY_MS = MILLISECONDS_PER_DAY;
+export const CANCEL_SETTLE_MS = 10_000; // 10 s

@@ -254,11 +254,11 @@ export const sendUsageBackEmail = async (found: RequestDocument): Promise<void> 
   try {
     const reader = resultReaderOf(found, await teamNameOf(found));
     const token = await issueInviteToken(found.requestId);
-    await sendEmail(found.subjectEmail, `${reader} added usage, try your check again`, {
+    await sendEmail(found.subjectEmail, `Try your check for ${reader} again`, {
       preheader: 'Open it to try running the check again.',
       title: 'Try your check again',
       paragraphs: [
-        `Your check couldn’t run earlier because ${reader} had run out of GTP usage. They’ve added more, so you can try running it again.`,
+        `Your check couldn’t run earlier because ${reader} had run out of GTP usage. You can try running it again.`,
       ],
       box: [{ person: await askerPersonOf(found) }],
       cta: { label: 'Try again', url: inviteUrl(token) },
