@@ -35,8 +35,17 @@ import {
   QUESTION_LANGUAGE_PROMPT,
   REASON_SOURCE_ALIASES,
   REQUEST_ERRORS,
+  UNSHAREABLE_SUMMARY,
 } from '@/constants';
-import { CHECK_DEPTH, mapWithConcurrency, renumberRefs, singleRefs, SUMMARY_REF, valuesOrThrow } from '@gtp/shared';
+import {
+  CHECK_DEPTH,
+  mapWithConcurrency,
+  renumberRefs,
+  singleRefs,
+  splitSummary,
+  SUMMARY_REF,
+  valuesOrThrow,
+} from '@gtp/shared';
 import { Logger, messageFrom } from '@/functions/utils';
 import { Gemini } from '@/API';
 import { isOutOfUsage } from '@/services/usage/gemini-usage';
@@ -182,6 +191,23 @@ const reasonsFrom = (
     Logger.warn(`judge reasons: ${offered.length} offered, none kept, sources ${sources.join(',') || 'none'}`);
   }
   return { reasons, kept };
+};
+
+const citedFirst = (
+  summary: string,
+  reasons: ArtifactReason[],
+  language = '',
+): { summary: string; reasons: ArtifactReason[] } => {
+  const cited = citedIds(splitSummary(summary, language).body.join('\n\n'));
+  const numbers = reasons.map((_, index) => index + 1);
+  const ordered = [...numbers.filter((number) => cited.has(number)), ...numbers.filter((number) => !cited.has(number))];
+  return {
+    summary: renumberRefs(
+      summary,
+      numbers.map((number) => ordered.indexOf(number) + 1),
+    ),
+    reasons: ordered.map((number) => reasons[number - 1]),
+  };
 };
 
 const jsonObject = <T>(text: string): T => JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as T;
@@ -557,7 +583,8 @@ export const judgeQuestion = async (
 ): Promise<PolicyResult> => {
   try {
     const client = new Gemini();
-    const shareable = events.filter((event) => !isWithheldEvent(event, context.depth));
+    const asked = [predicate.subject, predicate.question].filter(Boolean).join('\n');
+    const shareable = events.filter((event) => !isWithheldEvent(event, context.depth, asked));
     const [evidence, language] = await Promise.all([
       evidenceBlock(client, shareable, predicate, context),
       answerLanguage(client, predicate, context),
@@ -586,7 +613,6 @@ export const judgeQuestion = async (
       ? await exclusionCheck(client, `${question}\n\n${evidence.text}`, checked)
       : checked;
 
-    const asked = [predicate.subject, predicate.question].filter(Boolean).join('\n');
     const { reasons, kept } = reasonsFrom(
       guarded.reasons,
       shareable,
@@ -595,17 +621,15 @@ export const judgeQuestion = async (
       context.depth,
       context.subjectName,
     );
-    const summary =
+    const written =
       typeof guarded.summary === 'string'
-        ? sanitizeText(
-            withSubjectName(renumberRefs(guarded.summary.trim(), kept), context.subjectName),
-            context.depth,
-            asked,
-          )
+        ? withSubjectName(renumberRefs(guarded.summary.trim(), kept), context.subjectName).trim()
         : '';
-    if (!summary) throw new Error(REQUEST_ERRORS.judgeUnavailable);
+    if (!written) throw new Error(REQUEST_ERRORS.judgeUnavailable);
+    const summary = sanitizeText(written, context.depth, asked) || UNSHAREABLE_SUMMARY;
 
-    return resultFrom(events, summary, reasons);
+    const ordered = citedFirst(summary, reasons, context.language);
+    return resultFrom(events, ordered.summary, ordered.reasons);
   } catch (error) {
     if (isOutOfUsage(error)) throw error;
     // A JSON parse message can echo evidence text, so only its kind is logged.

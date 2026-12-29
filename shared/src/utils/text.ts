@@ -4,6 +4,8 @@ import {
   FILE_NAME_MAX_LENGTH,
   SUMMARY_ALWAYS_JOIN_END,
   SUMMARY_CONTINUATION,
+  SUMMARY_LEAD_MIN_WORDS,
+  SUMMARY_LEADING_REFS,
   SUMMARY_REF,
   SUMMARY_REF_BEFORE_STOP,
   SUMMARY_REF_GROUP,
@@ -92,6 +94,19 @@ export const sentencesOf = (text: string, language?: string): string[] => {
     } else sentences.push(segment);
     return sentences;
   }, []);
+};
+
+export const splitSummary = (summary: string, language: string): { lead: string; body: string[] } => {
+  const paragraphs = summary
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(Boolean);
+  const [first = '', ...rest] = paragraphs;
+  const [head = first, next = ''] = sentencesOf(first, language);
+  const opening = head.trim().split(/\s+/).length < SUMMARY_LEAD_MIN_WORDS ? head + next : head;
+  const [openingRefs = ''] = first.slice(opening.length).match(SUMMARY_LEADING_REFS) ?? [];
+  const lead = opening + openingRefs;
+  return { lead: lead.trim(), body: [first.slice(lead.length).trim(), ...rest].filter(Boolean) };
 };
 
 export const renumberRefs = (text: string, kept: (number | null)[]): string =>

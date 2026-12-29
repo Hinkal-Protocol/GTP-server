@@ -37,5 +37,5 @@ export interface GmailFilePart {
   attachmentId: string;
   filename: string;
   size: number;
-  type: GmailFileType;
+  type: GmailFileType | 'image';
 }

@@ -6,9 +6,12 @@ import {
   GMAIL_DRAFT_LABEL,
   GMAIL_FILE_TYPES,
   GMAIL_FORWARD_SUBJECT_PATTERN,
+  GMAIL_IMAGE_NAME,
+  GMAIL_INLINE_IMAGE_MIN_BYTES,
   GMAIL_QUOTED_REPLY_PATTERN,
   GMAIL_SENT_LABEL,
   GMAIL_THREAD_URL,
+  SLACK_FILE_IMAGE_TYPES,
 } from '../constants';
 import { decodeBase64Url, normalizeBody, splitAddresses } from './text';
 import type { EvidenceItem, GmailFilePart, GmailFileType, GmailHeader, GmailMessage, GmailPart } from '../types';
@@ -59,19 +62,27 @@ const bodyWithQuoted = (text: string, forwarded: boolean): string => {
 };
 
 // By extension first, as mail clients often send documents as application/octet-stream.
-const fileTypeOf = (part: GmailPart): GmailFileType | null => {
+const fileTypeOf = (part: GmailPart): GmailFilePart['type'] | null => {
   const extension = part.filename?.toLowerCase().split('.').pop() ?? '';
   if (Object.hasOwn(GMAIL_FILE_TYPES, extension)) return extension as GmailFileType;
+  const isImage = (SLACK_FILE_IMAGE_TYPES as readonly string[]).includes(part.mimeType ?? '');
+  if (isImage || GMAIL_IMAGE_NAME.test(part.filename ?? '')) return 'image';
   const byMime = Object.entries(GMAIL_FILE_TYPES).find(([, mime]) => mime === part.mimeType)?.[0];
   return (byMime as GmailFileType | undefined) ?? null;
+};
+
+const isLogo = (part: GmailPart): boolean => {
+  const disposition = part.headers?.find(({ name }) => name.toLowerCase() === 'content-disposition')?.value ?? '';
+  return !/^\s*attachment/i.test(disposition) && (part.body?.size ?? 0) < GMAIL_INLINE_IMAGE_MIN_BYTES;
 };
 
 // Attachments of a readable type, small enough to prove and read.
 export const gmailFileParts = (part: GmailPart | undefined): GmailFilePart[] => {
   if (!part) return [];
   const type = fileTypeOf(part);
+  const readable = type && !(type === 'image' && isLogo(part));
   const own: GmailFilePart[] =
-    type && part.filename && part.body?.attachmentId && (part.body.size ?? 0) <= GMAIL_ATTACHMENT_MAX_BYTES
+    readable && part.filename && part.body?.attachmentId && (part.body.size ?? 0) <= GMAIL_ATTACHMENT_MAX_BYTES
       ? [{ attachmentId: part.body.attachmentId, filename: part.filename, size: part.body.size ?? 0, type }]
       : [];
   return [...own, ...(part.parts ?? []).flatMap(gmailFileParts)];

@@ -390,7 +390,7 @@ export const CHAT_COPY = {
   requestCardNote:
     'Once you agree, GTP checks your selected accounts and sends the answer directly to {asker}. You won’t be able to change the result.',
   rowCancelledBy: 'Cancelled by {asker}',
-  rowAskedBy: '{asker} asked',
+  rowAskedBy: 'Asked by {asker}',
   rowAccepted: 'Accepted',
   rowDeclined: 'Declined',
   rowAsk: 'Answer this question?',

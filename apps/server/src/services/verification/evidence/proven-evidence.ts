@@ -807,19 +807,21 @@ interface ProvenAttachment {
   base64: string;
 }
 
-// A PDF goes to the model as a file; other documents are turned into text, in parts when long. Either way they sit next
-// to their email, in its thread. The same email read from two mailboxes gives its attachments once.
+// A PDF or image goes to the model as a file; other documents are turned into text, in parts when long. Either way they
+// sit next to their email, in its thread. The same email read from two mailboxes gives its attachments once.
 const toAttachmentItems = async ({ item, file, index, base64 }: ProvenAttachment): Promise<EvidenceItem[]> => {
   const title = `Attachment "${file.filename}" to the email "${item.title}"`;
-  if (file.type === 'pdf') {
-    if (!base64.startsWith(PDF_BASE64_PREFIX)) return [];
+  if (file.type === 'image' || file.type === 'pdf') {
+    const mimeType = file.type === 'image' ? slackImageTypeOf(base64) : GMAIL_FILE_TYPES.pdf;
+    if (!mimeType || (file.type === 'pdf' && !base64.startsWith(PDF_BASE64_PREFIX))) return [];
+    const kind = file.type === 'image' ? 'Image' : 'PDF document';
     return [
       {
         ...item,
         id: `${item.id}${ATTACHMENT_ID_MARK}${index}`,
         title,
-        body: `PDF document "${file.filename}", attached to the email "${item.title}". Its full content is in the attached file.`,
-        file: { name: file.filename, mimeType: GMAIL_FILE_TYPES.pdf, data: base64 },
+        body: `${kind} "${file.filename}", attached to the email "${item.title}". Its full content is in the attached file.`,
+        file: { name: file.filename, mimeType, data: base64 },
       },
     ];
   }

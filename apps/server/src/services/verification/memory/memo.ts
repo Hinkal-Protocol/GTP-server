@@ -43,7 +43,7 @@ const notesFor = async (question: QuestionRecord, analysis: Analysis): Promise<s
     json: true,
   });
   const { notes } = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1)) as { notes?: unknown };
-  return typeof notes === 'string' ? sanitizeText(notes.trim()) : '';
+  return typeof notes === 'string' ? sanitizeText(notes.trim(), undefined, askerWording(question)) : '';
 };
 
 // Best effort: a missing memo only means later questions start without it.

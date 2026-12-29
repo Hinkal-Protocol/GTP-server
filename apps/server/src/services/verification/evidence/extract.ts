@@ -384,7 +384,7 @@ const extractFromItems = async (
     body: i.content.body.slice(0, BODY_MAX_LENGTH),
   }));
 
-  // Usage: PDFs count as files; other attachments arrive as text items and count under their email's source
+  // Usage: PDFs and images count as files; other attachments arrive as text items and count under their email's source
   const read: GeminiDetails = { files: files.length };
   for (const item of items.filter((entry) => !entry.file)) {
     const key = EXTRACTION_READ_DETAIL[item.provenance.source];
@@ -543,8 +543,8 @@ const readingSpansOf = (group: RawEvidenceItem[]): RawEvidenceItem[][] => {
 
 // Items of one thread, meeting or direct-message conversation go into the same batch, so a reply is read with what it
 // answers, a meeting as a whole, and a message with the ones that show who its author is.
-// Email PDFs are read in small batches of their own, as each one is attached to the request; files shared in Slack are
-// read with their thread.
+// Email PDFs and images are read in small batches of their own, as each one is attached to the request; files shared in
+// Slack are read with their thread.
 const batchesOf = (items: RawEvidenceItem[]): RawEvidenceItem[][] => {
   const groups = new Map<string, RawEvidenceItem[]>();
   for (const item of items.filter((entry) => !readsAlone(entry))) {

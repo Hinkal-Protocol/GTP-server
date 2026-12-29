@@ -6,6 +6,8 @@ export const JUDGE_TEMPERATURE = 0;
 export const JUDGE_MAX_TOKENS = 32000;
 export const MAX_REASONS = 8;
 export const MAX_REASONS_IN_DEPTH = 16;
+export const UNSHAREABLE_SUMMARY =
+  'GTP found an answer, but it holds details GTP never shares, such as phone, card or account numbers, or keys.';
 export const FACT_CHECK_MAX_TOKENS = 32000;
 export const QUESTION_LANGUAGE_MAX_TOKENS = 200;
 export const LANGUAGE_NAME = /^[\p{L} ()-]{2,40}$/u;

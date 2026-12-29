@@ -47,7 +47,7 @@ export const EVIDENCE_SOURCE_IDS: Record<WorkItem['provider'], EvidenceSourceId>
 
 export const EXTRACTION_BATCH_SIZE = 20;
 export const EXTRACTION_GROUP_MAX = 40;
-// One PDF per call, so an unreadable PDF (encrypted, broken) fails alone.
+// One PDF or image per call, so an unreadable one (encrypted, broken) fails alone.
 export const EXTRACTION_FILE_BATCH_SIZE = 1;
 export const EXTRACTION_CONCURRENCY = 12;
 export const EXTRACTION_MAX_TOKENS = 64000;

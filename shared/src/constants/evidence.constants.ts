@@ -9,6 +9,8 @@ export const EMAIL_QUOTED_LABEL =
 export const GMAIL_ATTACHMENT_MAX_BYTES = 1_000_000;
 export const GMAIL_ATTACHMENTS_PER_MAILBOX = 20;
 export const GMAIL_ATTACHMENT_BYTES_PER_MAILBOX = 5_000_000;
+export const GMAIL_INLINE_IMAGE_MIN_BYTES = 20_000; // 20 KB
+export const GMAIL_IMAGE_NAME = /\.(png|jpe?g|webp)$/i;
 export const GMAIL_FILE_TYPES = {
   pdf: 'application/pdf',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
