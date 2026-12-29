@@ -23,6 +23,7 @@ import {
   EVIDENCE_SELECTION_BODY_LIMIT,
   HSTS_HEADER,
   INIT_FAILED,
+  IS_TEE,
   JSON_BODY_LIMIT,
   MONGO_CONNECTION_OPTIONS,
   MONGO_UNREACHABLE_HINT,
@@ -35,6 +36,7 @@ import {
   SERVER_LISTENING,
   SESSION_SECRET,
   STRIPE_WEBHOOK_PATH,
+  TEE_KEEP_ALIVE_TIMEOUT_MS,
   UNDERSTAND_BODY_LIMIT,
   UNKNOWN_ERROR,
 } from '@/constants';
@@ -151,6 +153,7 @@ const startServer = async () => {
     const server = app.listen(port, () => {
       Logger.log(SERVER_LISTENING, port, 'DEPLOYMENT_MODE', DEPLOYMENT_MODE);
     });
+    if (IS_TEE) server.keepAliveTimeout = TEE_KEEP_ALIVE_TIMEOUT_MS;
     attachAttestor(server);
   } catch (error) {
     Logger.error(INIT_FAILED, messageFrom(error, UNKNOWN_ERROR));

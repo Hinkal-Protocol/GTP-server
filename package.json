@@ -1,44 +1,54 @@
 {
-  "name": "@gtp/server",
+  "name": "gtp",
   "version": "0.1.0",
   "private": true,
-  "type": "commonjs",
-  "engines": {
-    "node": ">=22"
-  },
-  "main": "dist/index.js",
+  "type": "module",
+  "description": "Ask a question about someone and get a verified answer, without seeing the evidence behind it.",
+  "packageManager": "yarn@4.13.0+sha512.5c20ba010c99815433e5c8453112165e673f1c7948d8d2b267f4b5e52097538658388ebc9f9580656d9b75c5cc996f990f611f99304a2197d4c56d21eea370e7",
+  "workspaces": [
+    "apps/*",
+    "shared"
+  ],
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsup src/index.ts --format cjs --target node22 --sourcemap --clean",
-    "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "run:web": "yarn workspace @gtp/web dev",
+    "run:server": "yarn workspace @gtp/server dev",
+    "build": "yarn workspaces foreach -A run build",
+    "build:web": "yarn workspace @gtp/web build",
+    "build:server": "yarn workspace @gtp/server build",
+    "typecheck": "yarn workspaces foreach -A run typecheck",
+    "typecheck:web": "yarn workspace @gtp/web typecheck",
+    "typecheck:server": "yarn workspace @gtp/server typecheck",
+    "typecheck:shared": "yarn workspace @gtp/shared typecheck",
+    "lint": "eslint apps shared",
+    "lint:fix": "eslint apps shared --fix",
+    "format": "prettier --write apps shared",
+    "format:check": "prettier --check apps shared",
+    "gcp:login": "gcloud auth application-default login --impersonate-service-account=gemini-api@global-trust-protocol.iam.gserviceaccount.com",
+    "gcp:grant": "sh -c 'gcloud iam service-accounts add-iam-policy-binding gemini-api@global-trust-protocol.iam.gserviceaccount.com --member=user:$0 --role=roles/iam.serviceAccountTokenCreator --project=global-trust-protocol'",
+    "gcp:revoke": "sh -c 'gcloud iam service-accounts remove-iam-policy-binding gemini-api@global-trust-protocol.iam.gserviceaccount.com --member=user:$0 --role=roles/iam.serviceAccountTokenCreator --project=global-trust-protocol'"
   },
-  "dependencies": {
-    "@google-cloud/storage": "^9.0.0",
-    "@napi-rs/canvas": "^1.0.0",
-    "@resvg/resvg-js": "^2.6.2",
-    "cookie-parser": "^1.4.7",
-    "cors": "^2.8.6",
-    "dotenv": "^17.2.3",
-    "express": "^5.1.0",
-    "google-auth-library": "^11.3.1",
-    "jose": "^5.10.0",
-    "mongoose": "^8.24.8",
-    "mongoose-lean-getters": "^2.3.1",
-    "officeparser": "8.1.1",
-    "satori": "^0.64.3",
-    "stripe": "^23.2.0",
-    "ws": "^8.18.0"
+  "//": {
+    "gcp:login": "Run once per machine (or when Gemini auth errors locally) after an admin grants you access; lets the local server call Gemini as the gemini-api service account",
+    "gcp:grant": "Admin only: `yarn gcp:grant <email>` gives a team member local Gemini access",
+    "gcp:revoke": "Admin only: `yarn gcp:revoke <email>` removes it, e.g. when someone leaves the team"
   },
   "devDependencies": {
-    "@gtp/shared": "workspace:*",
-    "@types/cookie-parser": "^1.4.10",
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.0",
-    "@types/node": "^22.10.5",
-    "@types/ws": "^8.5.12",
-    "tsup": "^9.0.0",
-    "tsx": "^4.19.2",
-    "typescript": "^5.9.3"
+    "@eslint-react/eslint-plugin": "^4.2.3",
+    "@eslint/js": "^10.0.1",
+    "@stylistic/eslint-plugin": "^5.10.0",
+    "eslint": "^10.14.0",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-import-x": "^4.17.1",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.6",
+    "prettier": "^3.4.2",
+    "prettier-plugin-tailwindcss": "^0.7.3",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.69.0"
+  },
+  "resolutions": {
+    "minimatch": "^11.0.6",
+    "mongoose-lean-getters/mongoose": "^8.24.8",
+    "posthog-js/fflate": "^0.8.3"
   }
 }

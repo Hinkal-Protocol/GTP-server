@@ -1,0 +1,15 @@
+node_modules
+dist
+.env
+.env.*
+*.log
+apps/web/*
+!apps/web/package.json
+apps/server/.env*
+apps/server/dist
+apps/server/docker-compose.yml
+.git
+.github
+terraform
+docs
+.yarn

@@ -34,4 +34,5 @@ export * from './blog.constants';
 export * from './storage.constants';
 export * from './team.constants';
 export * from './share.constants';
+export * from './tee.constants';
 export * from './utm.constants';
