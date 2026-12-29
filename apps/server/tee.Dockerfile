@@ -38,7 +38,7 @@ RUN yarn workspaces focus --production @gtp/server && yarn cache clean
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/assets apps/server/assets
 
-# Node's default heap limit is far below the VM's memory; 6 GiB is double Cloud Run production's heap.
+# Node's default heap limit is far below the VM's memory.
 ENV DEPLOYMENT_MODE=$DEPLOYMENT_MODE \
     PORT=8080 \
     NODE_OPTIONS=--max-old-space-size=6144 \

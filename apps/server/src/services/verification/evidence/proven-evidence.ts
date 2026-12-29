@@ -53,6 +53,7 @@ import {
   granolaToolResult,
   granolaTranscriptOf,
   isSlackChannelLabel,
+  isSlackSelfDirect,
   mapWithConcurrency,
   markSubjectMentions,
   parseGranolaMeetings,
@@ -492,7 +493,7 @@ const ingestSlack = (store: EvidenceStore, url: URL, body: string): void => {
 
   if (method === 'users.conversations') {
     for (const conversation of parse<SlackConversationsPage>(body, EVIDENCE_ERRORS.slackBadResponse).channels ?? []) {
-      slack.conversations.set(conversation.id, conversation);
+      if (!isSlackSelfDirect(conversation, slack.userId)) slack.conversations.set(conversation.id, conversation);
     }
     return;
   }

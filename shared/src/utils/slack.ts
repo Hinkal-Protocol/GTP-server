@@ -40,6 +40,9 @@ export const slackConversationLabel = (conversation: SlackConversation): string 
   return `#${conversation.name ?? conversation.id}`;
 };
 
+export const isSlackSelfDirect = (conversation: SlackConversation, userId: string | null | undefined): boolean =>
+  Boolean(conversation.is_im && conversation.user && conversation.user === userId);
+
 export const isSlackChannelLabel = (label: string): boolean => label.startsWith('#');
 
 export const slackPersonId = (participant: string | undefined): string | null =>
