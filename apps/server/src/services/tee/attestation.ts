@@ -1,6 +1,6 @@
 import { type IncomingMessage, request } from 'node:http';
-import { HttpStatus } from '@gtp/shared';
-import { TEE_ATTESTATION_TIMEOUT_MS, TEE_HOSTNAME, TEE_SOCKET } from '@/constants';
+import { HttpStatus, SERVER_URL } from '@gtp/shared';
+import { TEE_ATTESTATION_TIMEOUT_MS, TEE_SOCKET } from '@/constants';
 
 const readToken = async (response: IncomingMessage): Promise<string> => {
   let token = '';
@@ -11,7 +11,7 @@ const readToken = async (response: IncomingMessage): Promise<string> => {
 
 export const requestAttestation = (nonce: string): Promise<string> =>
   new Promise((resolve, reject) => {
-    const body = JSON.stringify({ audience: `https://${TEE_HOSTNAME}`, token_type: 'OIDC', nonces: [nonce] });
+    const body = JSON.stringify({ audience: SERVER_URL, token_type: 'OIDC', nonces: [nonce] });
     const req = request(
       {
         socketPath: TEE_SOCKET,

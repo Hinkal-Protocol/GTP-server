@@ -114,7 +114,7 @@ text, such as IDs, statuses, timestamps, counts and source names (`gmail`, `slac
 
 ## Verify the running server
 
-The server at `api-tee.askgtp.com` runs in a Google Cloud Confidential Space VM: its memory is encrypted by the CPU, so
+The server at `api.askgtp.com` runs in a Google Cloud Confidential Space VM: its memory is encrypted by the CPU, so
 neither GTP nor Google can read it, and nobody can log in to it or change what it runs. Google signs a token that names
 the exact container image the VM runs by its digest. Anyone can check that this source is what runs there:
 
@@ -122,7 +122,7 @@ the exact container image the VM runs by its digest. Anyone can check that this 
 2. Rebuild the image with Docker (with Buildx) and `jq`: `apps/server/verify.sh build production image.tar`. It prints
    the digest, which equals the tag's. The build is reproducible byte for byte: it pins the base image, BuildKit, Yarn
    and, through `yarn.lock`, every package, and fixes every timestamp.
-3. Check the live server: `apps/server/verify.sh check sha256:<hex> api-tee.askgtp.com`. It asks the server for a token
+3. Check the live server: `apps/server/verify.sh check sha256:<hex> api.askgtp.com`. It asks the server for a token
    that carries a new random value, then checks that value, Google's signature, that the VM is a production Confidential
    Space VM with debugging disabled, that it belongs to GTP's project and that it runs exactly that image. It exits with
    0 only if all of these hold.
