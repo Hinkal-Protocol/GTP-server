@@ -66,7 +66,7 @@ export const EMAIL_SOCIALS = [
     icon: `${EMAIL_IMAGES_URL}/youtube.png`,
   },
   { label: 'Instagram', url: 'https://www.instagram.com/askgtp_/', icon: `${EMAIL_IMAGES_URL}/instagram.png` },
-  { label: 'TikTok', url: 'https://www.tiktok.com/@globaltrustprotocol', icon: `${EMAIL_IMAGES_URL}/tiktok.png` },
+  { label: 'TikTok', url: 'https://www.tiktok.com/@ask_gtp', icon: `${EMAIL_IMAGES_URL}/tiktok.png` },
   { label: 'X', url: 'https://x.com/ask_gtp', icon: `${EMAIL_IMAGES_URL}/x.png` },
 ];
 

@@ -13,7 +13,7 @@ export const USAGE_RETRY_JITTER_MS = 20; // 20 ms
 export const HOLD_WRITE_RETRIES = REQUEST_QUESTIONS_MAX + USAGE_WRITE_RETRIES;
 export const HOLD_RETRY_JITTER_MS = 50;
 
-export const FREE_GRANT_USD = 15;
+export const FREE_GRANT_USD = 50;
 export const ANON_IP_USD_PER_DAY = 1;
 export const CHECK_RESERVE_USD = 4;
 // GTP's own cost; about $12.50 at the pay-as-you-go price
