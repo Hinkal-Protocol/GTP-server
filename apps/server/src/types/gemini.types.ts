@@ -1,4 +1,4 @@
-import type { EvidenceSourceId } from '@gtp/shared';
+import type { DeploymentMode, EvidenceSourceId } from '@gtp/shared';
 
 export interface GeminiFile {
   mimeType: string;
@@ -42,10 +42,12 @@ export interface GeminiTokenCounts {
 
 export interface GeminiUsageDocument {
   by: string;
+  byHash: string;
   feature: string;
   questionId: string | null;
   tokens: GeminiTokenCounts;
   details?: GeminiDetails;
+  deployment?: DeploymentMode;
   createdAt: Date;
 }
 

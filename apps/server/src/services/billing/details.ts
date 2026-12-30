@@ -19,7 +19,7 @@ const priceOfInvoice = ({ lines }: Stripe.Invoice): string | null => {
   return (typeof price === 'string' ? price : price?.id) ?? null;
 };
 
-const invoiceOf = async (invoice: Stripe.Invoice): Promise<BillingInvoice> => {
+export const invoiceOf = async (invoice: Stripe.Invoice): Promise<BillingInvoice> => {
   const priceId = priceOfInvoice(invoice);
   return {
     id: invoice.id,

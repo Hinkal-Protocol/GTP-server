@@ -18,6 +18,7 @@ import {
   TEAM_INVITES_PER_DAY,
   TEAM_RESEND_COOLDOWN_MS,
 } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { undeliverableReason } from '@/functions/mail';
 import { TeamMemberModel } from '@/models';
 import { hashInviteToken, newInviteToken } from '@/services/requests/invite';
@@ -80,7 +81,7 @@ export const undeliverableInvite = async (invites: CleanInvite[]): Promise<strin
 export const inviteRefusal = async (teamId: string, invites: CleanInvite[]): Promise<string | null> => {
   const emails = invites.map(({ email }) => email);
   const taken = await TeamMemberModel.find(
-    { email: trusted({ $in: emails }), removedAt: null },
+    { emailHash: trusted({ $in: emails.map(lookupHash) }), removedAt: null },
     { teamId: 1, email: 1, status: 1 },
   ).lean<TeamMemberDocument[]>();
   const here = taken.find((member) => member.teamId === teamId);
@@ -99,6 +100,7 @@ export const inviteMembers = async (team: TeamDocument, inviter: Inviter, invite
     await TeamMemberModel.create({
       teamId: team.teamId,
       email: invite.email,
+      emailHash: lookupHash(invite.email),
       role: invite.role,
       status: TEAM_MEMBER_STATUS.invited,
       inviteTokenHash: hashInviteToken(token),
@@ -112,7 +114,7 @@ export const inviteMembers = async (team: TeamDocument, inviter: Inviter, invite
 export const resendInvite = async (team: TeamDocument, inviter: Inviter, member: TeamMemberDocument): Promise<void> => {
   const token = newInviteToken();
   await TeamMemberModel.updateOne(
-    { teamId: team.teamId, email: member.email, status: TEAM_MEMBER_STATUS.invited, removedAt: null },
+    { teamId: team.teamId, emailHash: lookupHash(member.email), status: TEAM_MEMBER_STATUS.invited, removedAt: null },
     { $set: { inviteTokenHash: hashInviteToken(token), invitedAt: new Date(), invitedBy: inviter.email } },
   );
   await mailInvite(team, inviter, { email: member.email, role: TEAM_ROLE.member }, token);
@@ -135,7 +137,7 @@ export const openTeamInvite = async (token: string): Promise<TeamInviteOpened | 
 const openInvitesFor = (email: string, teamId?: string) =>
   TeamMemberModel.find({
     ...(teamId && { teamId }),
-    email: email.toLowerCase(),
+    emailHash: lookupHash(email),
     status: TEAM_MEMBER_STATUS.invited,
     removedAt: null,
     invitedAt: trusted({ $gt: freshSince() }),
@@ -163,7 +165,7 @@ export const pendingInvitesFor = async (account: AccountDocument): Promise<Pendi
 
 export const declineInvite = async (teamId: string, account: AccountDocument): Promise<boolean> => {
   const declined = await TeamMemberModel.updateOne(
-    { teamId, email: account.email.toLowerCase(), status: TEAM_MEMBER_STATUS.invited, removedAt: null },
+    { teamId, emailHash: lookupHash(account.email), status: TEAM_MEMBER_STATUS.invited, removedAt: null },
     { $set: { removedAt: new Date(), inviteTokenHash: null } },
   );
   return declined.modifiedCount > 0;
@@ -193,7 +195,7 @@ const joinInvite = async (
     return { error: TEAM_ERRORS.alreadyOnTeam };
   }
   const joined = await TeamMemberModel.updateOne(
-    { teamId: invite.teamId, email: invite.email, status: TEAM_MEMBER_STATUS.invited, removedAt: null },
+    { teamId: invite.teamId, emailHash: lookupHash(invite.email), status: TEAM_MEMBER_STATUS.invited, removedAt: null },
     {
       $set: {
         status: TEAM_MEMBER_STATUS.joined,

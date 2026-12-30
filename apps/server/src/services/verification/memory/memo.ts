@@ -1,6 +1,6 @@
 import { Gemini } from '@/API';
-import { GEMINI_MODEL, ISO_DATE_LENGTH, MEMO_EVENT_LIMIT, MEMO_MAX_TOKENS, MEMO_PROMPT } from '@/constants';
-import { Logger } from '@/functions/utils';
+import { GEMINI_MODEL, MEMO_EVENT_LIMIT, MEMO_MAX_TOKENS, MEMO_PROMPT } from '@/constants';
+import { Logger, recordTime } from '@/functions/utils';
 import { RequestModel } from '@/models';
 import type { Analysis, EvidenceEvent, QuestionRecord } from '@/types';
 import { excludedLine, isWithheldEvent, sanitizeText } from '../policy/privacy';
@@ -21,7 +21,7 @@ const eventDigest = (events: EvidenceEvent[]) =>
     direction: event.direction,
     start_date: event.start_date,
     end_date: event.end_date,
-    date: event.timestamp.slice(0, ISO_DATE_LENGTH),
+    ...recordTime(event.timestamp),
     source: event.source,
     corroboration: event.corroboration_count,
   }));

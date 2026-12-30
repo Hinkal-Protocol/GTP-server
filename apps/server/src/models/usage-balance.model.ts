@@ -1,10 +1,13 @@
 import { IS_PRODUCTION } from '@gtp/shared';
 import mongoose, { Schema } from 'mongoose';
+import mongooseLeanGetters from 'mongoose-lean-getters';
 import type { UsageBalanceDocument } from '@/types';
+import { encryptedString } from '@/functions/crypto/encryption';
 
 const usageBalanceSchema = new Schema<UsageBalanceDocument>(
   {
-    payer: { type: String, required: true, unique: true },
+    payer: { ...encryptedString, required: true },
+    payerHash: { type: String, required: true, unique: true },
     plan: { type: String, default: null },
     periodStart: { type: Date, default: null },
     periodEnd: { type: Date, default: null },
@@ -52,6 +55,7 @@ const usageBalanceSchema = new Schema<UsageBalanceDocument>(
   { collection: IS_PRODUCTION ? 'usage_balances' : 'staging_usage_balances', timestamps: true },
 );
 
+usageBalanceSchema.plugin(mongooseLeanGetters, { defaultLeanOptions: { getters: true } });
 // Only anonymous balances get expiresAt; a null one never expires
 usageBalanceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 usageBalanceSchema.index({ 'holds.questionId': 1 });

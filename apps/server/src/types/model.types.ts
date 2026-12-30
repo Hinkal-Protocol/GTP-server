@@ -102,8 +102,10 @@ export interface RequestDocument {
   requestId: string;
   requesterName: string;
   requesterEmail: string;
+  requesterEmailHash: string;
   teamId: string | null;
   subjectEmail: string;
+  subjectEmailHash: string;
   questions: QuestionRecord[];
   chat: ChatTurn[];
   purpose?: string;
@@ -138,6 +140,7 @@ export interface AccountDocument {
   googleSub: string;
   linkedGoogleSub?: string;
   email: string;
+  emailHash: string;
   displayName: string;
   avatarUrl: string | null;
   signedOutAt: Date | null;
@@ -159,7 +162,7 @@ export interface UtmEventDocument {
 }
 
 export interface FeedbackDocument {
-  by: string;
+  byHash: string;
   email: string | null;
   kind: FeedbackKind;
   target: string;
@@ -179,6 +182,7 @@ export interface DraftDocument {
   chat: AskChatState;
   requesterEmail: string;
   subjectEmail?: string;
+  subjectEmailHash?: string;
   teamId: string | null;
   revision: number;
   updatedAt: Date;
@@ -216,6 +220,7 @@ export interface PeopleCheckDocument {
 
 export interface EmailCodeDocument {
   email: string;
+  emailHash: string;
   codeHash: string;
   expiresAt: Date;
   attempts: number;
@@ -258,6 +263,7 @@ export interface TeamDocument {
 export interface TeamMemberDocument {
   teamId: string;
   email: string;
+  emailHash: string;
   googleSub: string | null;
   role: TeamRole;
   status: TeamMemberStatus;

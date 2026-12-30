@@ -82,11 +82,15 @@ const fromReply = (question: string, reply: SharpenReply, withFiles: boolean): S
   return { kind: SHARPEN_KIND.suggestion, parts, reason: text(reply.reason) };
 };
 
-export const sharpenQuestion = async (question: string, files: string[] = []): Promise<SharpenedQuestion> => {
+export const sharpenQuestion = async (
+  question: string,
+  files: string[] = [],
+  answerNote = '',
+): Promise<SharpenedQuestion> => {
   const asked = text(question);
   try {
     const breaks = LABELLED_QUESTIONS_PATTERN.test(question) ? LABEL_BREAK_PATTERN : QUESTION_BREAK_PATTERN;
-    const lines = question.replace(breaks, '\n');
+    const lines = [question.replace(breaks, '\n'), text(answerNote)].filter(Boolean).join('\n');
     const today = `TODAY: ${new Date().toISOString().slice(0, ISO_DATE_LENGTH)}`;
     const reply = await new Gemini().chat({
       model: GEMINI_MODEL,

@@ -3,6 +3,7 @@ import { PUBLIC_EMAIL_DOMAINS, type Team, TEAM_MEMBER_STATUS, TEAM_ROLE, type Te
 import { trusted } from 'mongoose';
 import { profilePictureUrl } from '@/API';
 import { MONGO_DUPLICATE_KEY, PERSONAL_TEAM_SUFFIX, TEAM_ID_LENGTH, TEAM_ID_PREFIX } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger, nameFromEmail } from '@/functions/utils';
 import { AccountModel, TeamMemberModel, TeamModel } from '@/models';
 import { cancelSubscription } from '@/services/billing/stripe';
@@ -81,7 +82,10 @@ export const teamFacesOf = async (
 };
 
 const accountNames = async (emails: string[]): Promise<Map<string, string>> => {
-  const accounts = await AccountModel.find({ email: trusted({ $in: emails }) }, { email: 1, displayName: 1 }).lean();
+  const accounts = await AccountModel.find(
+    { emailHash: trusted({ $in: emails.map(lookupHash) }) },
+    { email: 1, displayName: 1 },
+  ).lean();
   return new Map(accounts.map((account) => [account.email, account.displayName.trim()]));
 };
 
@@ -112,7 +116,7 @@ export const teamView = async (team: TeamDocument, you: TeamMemberDocument): Pro
 };
 
 export const isActiveMemberEmail = async (teamId: string, email: string): Promise<boolean> =>
-  Boolean(await TeamMemberModel.exists({ teamId, email: email.trim().toLowerCase(), ...activeMember }));
+  Boolean(await TeamMemberModel.exists({ teamId, emailHash: lookupHash(email), ...activeMember }));
 
 export const ownerEmailOf = async (teamId: string): Promise<string | null> => {
   const owner = await TeamMemberModel.findOne({ teamId, role: TEAM_ROLE.owner, ...activeMember }, { email: 1 }).lean();
@@ -121,8 +125,9 @@ export const ownerEmailOf = async (teamId: string): Promise<string | null> => {
 
 export const seatOwner = async (team: TeamDocument): Promise<boolean> => {
   const owner = await AccountModel.findOne({ googleSub: team.ownerSub }, { email: 1 }).lean();
+  const email = owner?.email ?? team.ownerEmail;
   return TeamMemberModel.updateOne(
-    { teamId: team.teamId, email: owner?.email ?? team.ownerEmail, removedAt: null },
+    { teamId: team.teamId, emailHash: lookupHash(email), removedAt: null },
     {
       $set: {
         role: TEAM_ROLE.owner,
@@ -130,7 +135,7 @@ export const seatOwner = async (team: TeamDocument): Promise<boolean> => {
         googleSub: team.ownerSub,
         joinedAt: new Date(),
       },
-      $setOnInsert: { invitedAt: null, invitedBy: null, inviteTokenHash: null },
+      $setOnInsert: { email, invitedAt: null, invitedBy: null, inviteTokenHash: null },
     },
     { upsert: true },
   ).then(

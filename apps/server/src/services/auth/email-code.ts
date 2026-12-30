@@ -14,6 +14,7 @@ import {
   VERIFIED_EMAIL_MAX_AGE_MS,
   VERIFIED_EMAIL_SEPARATOR,
 } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { sendEmail } from '@/functions/mail';
 import { EmailCodeModel } from '@/models';
 import type { EmailCodeIssue, EmailCodeOutcome } from '@/types';
@@ -45,7 +46,8 @@ const sendCodeEmail = (email: string, code: string): Promise<string> =>
 
 export const issueEmailCode = async (email: string): Promise<EmailCodeIssue> => {
   const now = Date.now();
-  const found = await EmailCodeModel.findOne({ email });
+  const emailHash = lookupHash(email);
+  const found = await EmailCodeModel.findOne({ emailHash });
   const pending = Boolean(found?.codeHash && found.expiresAt.getTime() > now);
 
   const cooldownLeft = found ? found.lastSentAt.getTime() + EMAIL_CODE_RESEND_MS - now : 0;
@@ -60,9 +62,10 @@ export const issueEmailCode = async (email: string): Promise<EmailCodeIssue> => 
   const code = newCode();
   const windowStartedAt = freshWindow || !found ? new Date(now) : found.windowStartedAt;
   await EmailCodeModel.updateOne(
-    { email },
+    { emailHash },
     {
       $set: {
+        email,
         codeHash: hashCode(email, code),
         expiresAt: new Date(now + EMAIL_CODE_TTL_MS),
         attempts: 0,
@@ -79,7 +82,7 @@ export const issueEmailCode = async (email: string): Promise<EmailCodeIssue> => 
     await sendCodeEmail(email, code);
   } catch (error) {
     // A code that never left must not hold the resend cooldown.
-    await EmailCodeModel.updateOne({ email }, { $set: { codeHash: '', lastSentAt: new Date(0) } });
+    await EmailCodeModel.updateOne({ emailHash }, { $set: { codeHash: '', lastSentAt: new Date(0) } });
     throw error;
   }
   return { sent: true, resendInMs: EMAIL_CODE_RESEND_MS };
@@ -87,10 +90,11 @@ export const issueEmailCode = async (email: string): Promise<EmailCodeIssue> => 
 
 export const confirmEmailCode = async (email: string, code: string): Promise<EmailCodeOutcome> => {
   const now = new Date();
+  const emailHash = lookupHash(email);
   // Counting the try before comparing keeps parallel guesses inside the attempt limit.
   const found = await EmailCodeModel.findOneAndUpdate(
     {
-      email,
+      emailHash,
       codeHash: trusted({ $ne: '' }),
       expiresAt: trusted({ $gt: now }),
       attempts: trusted({ $lt: EMAIL_CODE_MAX_ATTEMPTS }),
@@ -99,13 +103,13 @@ export const confirmEmailCode = async (email: string, code: string): Promise<Ema
     { new: true },
   );
   if (!found) {
-    const stale = await EmailCodeModel.findOne({ email });
+    const stale = await EmailCodeModel.findOne({ emailHash });
     if (!stale?.codeHash) return EMAIL_CODE_OUTCOME.missing;
     return stale.expiresAt > now ? EMAIL_CODE_OUTCOME.locked : EMAIL_CODE_OUTCOME.expired;
   }
 
   if (sameHash(hashCode(email, code), found.codeHash)) {
-    await EmailCodeModel.updateOne({ email }, { $set: { codeHash: '' } });
+    await EmailCodeModel.updateOne({ emailHash }, { $set: { codeHash: '' } });
     return EMAIL_CODE_OUTCOME.verified;
   }
   return found.attempts >= EMAIL_CODE_MAX_ATTEMPTS ? EMAIL_CODE_OUTCOME.locked : EMAIL_CODE_OUTCOME.wrong;

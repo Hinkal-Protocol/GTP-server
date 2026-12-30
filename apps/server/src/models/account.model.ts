@@ -7,7 +7,8 @@ const accountSchema = new Schema<AccountDocument>(
   {
     googleSub: { type: String, required: true, unique: true },
     linkedGoogleSub: { type: String, unique: true, sparse: true },
-    email: { type: String, required: true, unique: true, lowercase: true },
+    email: { ...encryptedString, required: true, lowercase: true },
+    emailHash: { type: String, required: true, unique: true },
     displayName: { type: String, default: '' },
     avatarUrl: { type: String, default: null },
     signedOutAt: { type: Date, default: null },

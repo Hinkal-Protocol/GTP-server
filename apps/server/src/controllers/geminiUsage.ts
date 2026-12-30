@@ -2,15 +2,18 @@ import { Request, Response } from 'express';
 import { HttpStatus } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { ERROR_MESSAGES, GEMINI_TOKEN_KEYS, GEMINI_USD_KEYS, GEMINI_USD_PER_MILLION } from '@/constants';
+import { encryptedString } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { GeminiUsageModel, RequestModel } from '@/models';
 import { askerWording } from '@/services/requests/requests';
+import { COST_USD, costFields, type GeminiPrice, UNCACHED_INPUT } from '@/services/usage/gemini-costs';
 import type { GeminiDetails, GeminiFeatureUsage, GeminiUsageTotals, GeminiUserUsage, QuestionRecord } from '@/types';
 
-type UsageGroup = { by: string; feature: string; questionId: string | null };
+type UsageGroup = { byHash: string; feature: string; questionId: string | null };
 
 type UsageRow = GeminiUsageTotals & {
   _id: UsageGroup;
+  by: string;
   createdAt: Date;
 };
 
@@ -27,28 +30,12 @@ const addTotals = (total: GeminiUsageTotals, part: GeminiUsageTotals) => {
   for (const key of SUMMED_KEYS) total[key] += part[key];
 };
 
-const UNCACHED_INPUT = { $subtract: ['$tokens.input', '$tokens.cached'] };
-
-type GeminiPrice = (typeof GEMINI_USD_PER_MILLION)[number];
-
 const pricesFor = (asOf: unknown): readonly GeminiPrice[] => {
   const date = typeof asOf === 'string' ? new Date(asOf) : undefined;
   if (!date || Number.isNaN(date.getTime())) return GEMINI_USD_PER_MILLION;
   const chosen = GEMINI_USD_PER_MILLION.find((price) => date >= price.from);
   return chosen ? [{ ...chosen, from: new Date(0) }] : GEMINI_USD_PER_MILLION;
 };
-
-const usdSum = (prices: readonly GeminiPrice[], tokens: unknown, rate: 'input' | 'cached' | 'output') => ({
-  $sum: {
-    $switch: {
-      branches: prices.map((price) => ({
-        case: { $gte: ['$createdAt', price.from] },
-        then: { $divide: [{ $multiply: [tokens, price[rate]] }, 1_000_000] },
-      })),
-      default: 0,
-    },
-  },
-});
 
 const byCost = (a: GeminiUsageTotals, b: GeminiUsageTotals) => b.usd - a.usd;
 
@@ -57,33 +44,30 @@ const usageRows = (prices: readonly GeminiPrice[]) =>
   GeminiUsageModel.aggregate<UsageRow>([
     {
       $group: {
-        _id: { by: '$by', feature: '$feature', questionId: '$questionId' },
+        _id: { byHash: '$byHash', feature: '$feature', questionId: '$questionId' },
+        by: { $first: '$by' },
         calls: { $sum: 1 },
         ...Object.fromEntries(GEMINI_TOKEN_KEYS.map((key) => [key, { $sum: `$tokens.${key}` }])),
-        // Input counts include cached tokens, so only the rest is billed at the input price; thinking is billed as output
         uncachedInput: { $sum: UNCACHED_INPUT },
-        inputUsd: usdSum(prices, UNCACHED_INPUT, 'input'),
-        cachedUsd: usdSum(prices, '$tokens.cached', 'cached'),
-        outputUsd: usdSum(prices, '$tokens.output', 'output'),
-        thinkingUsd: usdSum(prices, '$tokens.thinking', 'output'),
+        ...costFields(prices),
         createdAt: { $min: '$createdAt' },
       },
     },
-    { $set: { usd: { $add: ['$inputUsd', '$cachedUsd', '$outputUsd', '$thinkingUsd'] } } },
+    { $set: { usd: COST_USD } },
     { $sort: { createdAt: -1 } },
   ]).allowDiskUse(true);
 
-const groupKey = ({ by, feature, questionId }: UsageGroup) => `${by}\n${feature}\n${questionId}`;
+const groupKey = ({ byHash, feature, questionId }: UsageGroup) => `${byHash}\n${feature}\n${questionId}`;
 
 // Summed per key inside Mongo: pushing every call's details into $group runs past its memory limit
 const detailsByQuestion = async (): Promise<Map<string, GeminiDetails>> => {
   const rows = await GeminiUsageModel.aggregate<DetailRow>([
     { $match: { questionId: { $ne: null }, details: { $type: 'object' } } },
-    { $project: { by: 1, feature: 1, questionId: 1, details: { $objectToArray: '$details' } } },
+    { $project: { byHash: 1, feature: 1, questionId: 1, details: { $objectToArray: '$details' } } },
     { $unwind: '$details' },
     {
       $group: {
-        _id: { by: '$by', feature: '$feature', questionId: '$questionId', key: '$details.k' },
+        _id: { byHash: '$byHash', feature: '$feature', questionId: '$questionId', key: '$details.k' },
         count: { $sum: '$details.v' },
       },
     },
@@ -103,7 +87,7 @@ const questionsFor = async (rows: UsageRow[]): Promise<Map<string, QuestionInfo>
   if (!questionIds.length) return new Map();
   const requests = await RequestModel.find(
     {
-      requesterEmail: trusted({ $in: [...new Set(rows.map(({ _id }) => _id.by))] }),
+      requesterEmailHash: trusted({ $in: [...new Set(rows.map(({ _id }) => _id.byHash))] }),
       'questions.questionId': trusted({ $in: questionIds }),
     },
     { _id: 0, 'questions.questionId': 1, 'questions.predicate': 1, 'questions.connected': 1 },
@@ -119,10 +103,10 @@ const usersFrom = (
 ): GeminiUserUsage[] => {
   const users = new Map<string, GeminiUserUsage>();
   const features = new Map<string, GeminiFeatureUsage>();
-  for (const { _id: group, createdAt, ...totals } of rows) {
-    let user = users.get(group.by);
-    if (!user) users.set(group.by, (user = { by: group.by, ...noTotals(), features: [] }));
-    const featureKey = `${group.by}\n${group.feature}`;
+  for (const { _id: group, by, createdAt, ...totals } of rows) {
+    let user = users.get(group.byHash);
+    if (!user) users.set(group.byHash, (user = { by: encryptedString.get(by), ...noTotals(), features: [] }));
+    const featureKey = `${group.byHash}\n${group.feature}`;
     let feature = features.get(featureKey);
     if (!feature) {
       features.set(featureKey, (feature = { feature: group.feature, ...noTotals(), questions: [] }));

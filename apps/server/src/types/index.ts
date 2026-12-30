@@ -12,3 +12,4 @@ export * from './team.types';
 export * from './share.types';
 export * from './session.types';
 export * from './utm.types';
+export * from './admin-billing.types';

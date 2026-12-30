@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { MONGO_DUPLICATE_KEY, UTM_EVENT } from '@/constants';
-import { hmacText } from '@/functions/crypto/encryption';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { UtmEventModel } from '@/models';
 import type { UtmActivity } from '@/types';
@@ -16,7 +16,7 @@ export const recordUtmVisit = async (utmSource: string): Promise<string> => {
 export const attachUtmVisit = async (email: string, visitId: string): Promise<boolean> => {
   const visit = await UtmEventModel.findOne({ visitId, event: UTM_EVENT.visit }, { utmSource: 1 }).lean();
   if (!visit) return false;
-  const emailHash = hmacText(email.trim().toLowerCase());
+  const emailHash = lookupHash(email);
   try {
     await UtmEventModel.updateOne(
       { emailHash, event: UTM_EVENT.signIn },
@@ -37,7 +37,7 @@ export const recordUtmActivity = async ({
   refId,
 }: UtmActivity): Promise<void> => {
   try {
-    const emailHash = hmacText(email.trim().toLowerCase());
+    const emailHash = lookupHash(email);
     const attribution = await UtmEventModel.findOne(
       { emailHash, event: UTM_EVENT.signIn },
       { visitId: 1, utmSource: 1 },

@@ -18,7 +18,7 @@ import {
   FEEDBACK_TARGET_MAX,
   FEEDBACK_TEXT_MAX,
 } from '@/constants';
-import { hmacText } from '@/functions/crypto/encryption';
+import { hmacText, lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { callerEmailOf } from '@/middlewares/requireSession';
 import { FeedbackModel, RequestModel } from '@/models';
@@ -52,7 +52,12 @@ export const rateFeedback = async (req: Request, res: Response) => {
   try {
     const email = await callerEmailOf(req);
     if (!email) return res.status(HttpStatus.Unauthorized).json({ error: ERROR_MESSAGES.signInRequired });
-    const match = { by: email, kind: item.kind, target: item.target, textHash: hmacText(`${email}:${item.text}`) };
+    const match = {
+      byHash: lookupHash(email),
+      kind: item.kind,
+      target: item.target,
+      textHash: hmacText(`${email}:${item.text}`),
+    };
     if (rating === null) {
       await FeedbackModel.deleteOne(match);
     } else {

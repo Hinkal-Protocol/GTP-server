@@ -52,21 +52,41 @@ const savedLineOf = async (
   return { line: await savedOwnLineOf(requestId, questionId), written: modifiedCount > 0 };
 };
 
+const isSharedWith = async (requestId: string, questionId: string, image: string): Promise<boolean> =>
+  Boolean(
+    await RequestModel.exists({
+      requestId,
+      questions: trusted({ $elemMatch: { questionId, isPublic: true, shareImage: image } }),
+    }),
+  );
+
+const redrawImage = async (requestId: string, question: QuestionRecord, image: string): Promise<string | null> => {
+  await saveShareImage(await drawShareImage(question), image);
+  if (await isSharedWith(requestId, question.questionId, image)) return image;
+  await deleteShareImage(image);
+  return null;
+};
+
 const saveImage = async (requestId: string, questionId: string, redraw: boolean): Promise<string | null> => {
   const saved = await findRequest(requestId);
   const question = saved && findQuestion(saved, questionId);
   if (!question) return null;
-  if (question.shareImage && !redraw) return question.shareImage;
-  const previous = question.shareImage ?? null;
+  if (question.shareImage) return redraw ? redrawImage(requestId, question, question.shareImage) : question.shareImage;
   const name = await saveShareImage(await drawShareImage(question));
   const { modifiedCount } = await RequestModel.updateOne(
-    { requestId, questions: trusted({ $elemMatch: { questionId, isPublic: true, shareImage: previous } }) },
+    { requestId, questions: trusted({ $elemMatch: { questionId, isPublic: true, shareImage: null } }) },
     { $set: { 'questions.$.shareImage': name } },
   );
-  const unused = modifiedCount ? previous : name;
-  if (unused) await deleteShareImage(unused);
-  return modifiedCount ? name : null;
+  if (modifiedCount) return name;
+  await deleteShareImage(name);
+  return null;
 };
+
+export const prepareShareImage = (requestId: string, questionId: string): Promise<string | null> =>
+  saveImage(requestId, questionId, false).catch((error: unknown) => {
+    Logger.error('saving the share image failed:', error);
+    return null;
+  });
 
 export const shareLinkOf = ({ requestId }: Pick<RequestDocument, 'requestId'>, question: QuestionRecord): string =>
   question.shareCode ? shareUrl(question.shareCode) : answerResultUrl(requestId, question.questionId);

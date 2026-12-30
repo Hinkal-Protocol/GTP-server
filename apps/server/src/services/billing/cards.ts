@@ -35,6 +35,36 @@ export const defaultPaymentMethodOf = async (
   return data[0] ?? null;
 };
 
+const methodIdOf = (method: string | Stripe.PaymentMethod | null): string | null =>
+  typeof method === 'string' ? method : (method?.id ?? null);
+
+const moveSubscriptionToCard = async (
+  { id, schedule, default_payment_method: method }: Stripe.Subscription,
+  card: string,
+): Promise<void> => {
+  if (methodIdOf(method) !== card) await stripe.subscriptions.update(id, { default_payment_method: card });
+  if (!schedule || typeof schedule === 'string') return;
+  // A scheduled plan switch puts the schedule's own card back on the subscription when it starts
+  const scheduled = methodIdOf(schedule.default_settings.default_payment_method);
+  if (scheduled && scheduled !== card) {
+    await stripe.subscriptionSchedules.update(schedule.id, { default_settings: { default_payment_method: card } });
+  }
+};
+
+export const moveSubscriptionsToDefaultCard = async (customerId: string): Promise<void> => {
+  const customer = await stripe.customers.retrieve(customerId);
+  if (customer.deleted) return;
+  const card = methodIdOf(customer.invoice_settings.default_payment_method);
+  if (!card) return;
+  const { data } = await stripe.subscriptions.list({
+    customer: customerId,
+    limit: STRIPE_LIST_MAX,
+    expand: ['data.schedule'],
+  });
+  const live = data.filter(({ status }) => !ENDED_SUBSCRIPTION_STATUSES.includes(status));
+  await Promise.all(live.map((subscription) => moveSubscriptionToCard(subscription, card)));
+};
+
 interface SubscriptionLock {
   lock: CardLock;
   freeAt: number;

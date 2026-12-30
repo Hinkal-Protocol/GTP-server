@@ -13,6 +13,7 @@ export type CheckNeed = Pick<UsageHold, 'questionId' | 'usd'>;
 
 export interface UsageBalanceDocument {
   payer: string;
+  payerHash: string;
   plan: string | null;
   periodStart: Date | null;
   periodEnd: Date | null;
@@ -87,4 +88,11 @@ export interface PaygPeriod {
   status: string;
   start: Date;
   end: Date;
+}
+
+export interface UsageLedger {
+  allocatedUsd: number;
+  usedUsd: number;
+  remainingUsd: number;
+  usedPercent: number;
 }

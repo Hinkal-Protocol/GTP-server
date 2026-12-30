@@ -7,6 +7,7 @@ import {
   type SentRequest,
   type Team,
 } from '@gtp/shared';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { answerResultUrl } from '@/functions/http';
 import type { QuestionRecord, RequestDocument } from '@/types';
 import { methodCardFor } from '../verification/policy/method-cards';
@@ -97,13 +98,13 @@ const listedRequestView = (row: RequestDocument, asSubject: boolean, subjectName
 });
 
 // A team's answer is unread for each member until that member opens it.
-const answerUnseenBy = (row: RequestDocument, viewer: string): boolean =>
-  row.answerUnseen && (!row.teamId || !(row.answerSeenBy ?? []).includes(viewer));
+const answerUnseenBy = (row: RequestDocument, viewerEmail: string): boolean =>
+  row.answerUnseen && (!row.teamId || !(row.answerSeenBy ?? []).includes(lookupHash(viewerEmail)));
 
 export const sentRequestView = (row: RequestDocument, subjectName: string, viewer: string): SentRequest => ({
   ...listedRequestView(row, false, subjectName),
   chat: row.chat ?? [],
-  unseen: answerUnseenBy(row, viewer.toLowerCase()),
+  unseen: answerUnseenBy(row, viewer),
   title: row.askerTitle ?? null,
   checkBlocked: isCheckBlocked(row),
   checkRunning: hasRunningCheck(row),

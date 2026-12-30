@@ -67,6 +67,7 @@ const disclosureSchema = new Schema<ArtifactDisclosure>(
     granola_history_days: { type: Number, default: undefined },
     depth: { type: String, enum: CHECK_DEPTH_VALUES, default: undefined },
     excluded: { ...encryptedString, default: undefined },
+    hidden: { type: Boolean, default: undefined },
     accounts: { type: [accountSchema], default: undefined }, // the proven mailbox, Slack workspace, GitHub login and Granola account behind sources_used
     summary: { ...encryptedString, required: true }, // short public answer, written by the judge under the privacy rules
     reasons: { type: [reasonSchema], default: undefined }, // the findings that decided the answer, each with its source, under the privacy rules
@@ -161,8 +162,8 @@ const questionSchema = new Schema<QuestionRecord>(
     memo: { ...encryptedString, default: null }, // private: never put in a client view
     connected: { type: [String], default: undefined }, // private: sources the answerer's proofs came from, for admin usage
     addedAt: { type: Date, default: null },
-    askedByEmail: { type: String, default: null, lowercase: true },
-    askedByName: { type: String, default: null },
+    askedByEmail: { ...encryptedString, default: null, lowercase: true },
+    askedByName: { ...encryptedString, default: null },
     document: { type: documentSchema, default: null },
     shareLines: { type: shareLinesSchema, default: null },
     shareLinesTries: { type: Number, default: 0 },
@@ -191,10 +192,12 @@ const inviteTokenSchema = new Schema<InviteTokenRecord>(
 const requestSchema = new Schema<RequestDocument>(
   {
     requestId: { type: String, required: true, unique: true },
-    requesterName: { type: String, default: 'A requester' },
-    requesterEmail: { type: String, default: '', index: true, lowercase: true },
+    requesterName: { ...encryptedString, default: 'A requester' }, // the email when the asker has no name
+    requesterEmail: { ...encryptedString, default: '', lowercase: true },
+    requesterEmailHash: { type: String, default: '', index: true },
     teamId: { type: String, default: null },
-    subjectEmail: { type: String, required: true, index: true, lowercase: true },
+    subjectEmail: { ...encryptedString, required: true, lowercase: true },
+    subjectEmailHash: { type: String, required: true, index: true },
     subjectGoogleSub: { type: String, default: null }, // set when the subject accepts the invite; null until then
     questions: { type: [questionSchema], required: true },
     chat: { type: [chatTurnSchema], default: [] }, // private to the asker: the chat that led to this round
@@ -207,7 +210,7 @@ const requestSchema = new Schema<RequestDocument>(
     decidedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     answerUnseen: { type: Boolean, default: false }, // an answer landed that the asker hasn't opened yet
-    answerSeenBy: { type: [String], default: [] }, // on a team request: the members who opened the latest answer
+    answerSeenBy: { type: [String], default: [] }, // on a team request: email hashes of the members who opened the latest answer
     questionUnseen: { type: Boolean, default: false },
     askerHiddenAt: { type: Date, default: null },
     usageNoticeAt: { type: Date, default: null },
@@ -226,10 +229,10 @@ const requestSchema = new Schema<RequestDocument>(
 );
 
 requestSchema.plugin(mongooseLeanGetters, { defaultLeanOptions: { getters: true } });
-requestSchema.index({ requesterEmail: 1, subjectEmail: 1, createdAt: 1 });
+requestSchema.index({ requesterEmailHash: 1, subjectEmailHash: 1, createdAt: 1 });
 // One waiting chat per person, held by the database so concurrent sends can't open two.
 requestSchema.index(
-  { requesterEmail: 1, subjectEmail: 1 },
+  { requesterEmailHash: 1, subjectEmailHash: 1 },
   {
     unique: true,
     name: 'personal_waiting_chat',
@@ -241,7 +244,7 @@ requestSchema.index(
   },
 );
 requestSchema.index(
-  { teamId: 1, subjectEmail: 1 },
+  { teamId: 1, subjectEmailHash: 1 },
   {
     unique: true,
     name: 'team_waiting_chat',
@@ -252,9 +255,9 @@ requestSchema.index(
     },
   },
 );
-requestSchema.index({ requesterEmail: 1, activityAt: -1 });
+requestSchema.index({ requesterEmailHash: 1, activityAt: -1 });
 requestSchema.index({ teamId: 1, activityAt: -1 });
-requestSchema.index({ subjectEmail: 1, activityAt: -1 });
+requestSchema.index({ subjectEmailHash: 1, activityAt: -1 });
 requestSchema.index({ subjectGoogleSub: 1, activityAt: -1 });
 requestSchema.index({ 'inviteTokens.hash': 1 });
 requestSchema.index({ 'questions.shareCode': 1 });

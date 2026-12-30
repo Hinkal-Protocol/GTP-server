@@ -12,6 +12,7 @@ import {
   REQUEST_SENDER_CAPS,
   SHARE_CODE_BYTES,
 } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { nameFromEmail } from '@/functions/utils';
 import { AccountModel, RequestModel } from '@/models';
 import { memberOf, teamFacesOf } from '@/services/teams/teams';
@@ -66,7 +67,10 @@ interface RequestsPage {
 
 export const inboxFilter = (session: InboxOwner) => ({
   subjectHiddenAt: null,
-  $or: [{ subjectEmail: session.email, subjectGoogleSub: null }, { subjectGoogleSub: session.googleSub }],
+  $or: [
+    { subjectEmailHash: lookupHash(session.email), subjectGoogleSub: null },
+    { subjectGoogleSub: session.googleSub },
+  ],
 });
 
 export interface ChatOwner {
@@ -76,7 +80,7 @@ export interface ChatOwner {
 
 // A team's chat with someone is shared by everyone on it; a personal one is the asker's alone.
 export const askerScope = ({ requesterEmail, teamId }: ChatOwner) =>
-  teamId ? { teamId } : { requesterEmail: requesterEmail.trim().toLowerCase(), teamId: null };
+  teamId ? { teamId } : { requesterEmailHash: lookupHash(requesterEmail), teamId: null };
 
 export const sentFilter = (owner: ChatOwner) => ({ ...askerScope(owner), askerHiddenAt: null });
 
@@ -113,20 +117,20 @@ interface Contact {
 }
 
 const SUBJECT_CONTACT: Contact = {
-  key: '$subjectEmail',
-  match: (keys) => ({ subjectEmail: trusted({ $in: keys }) }),
+  key: '$subjectEmailHash',
+  match: (keys) => ({ subjectEmailHash: trusted({ $in: keys }) }),
 };
 
 // The subject's chat with a team holds every teammate's rounds; a personal asker is their own contact.
 const SENDER_CONTACT: Contact = {
-  key: { $ifNull: ['$teamId', '$requesterEmail'] },
+  key: { $ifNull: ['$teamId', '$requesterEmailHash'] },
   match: (keys) => ({
-    $or: [{ teamId: trusted({ $in: keys }) }, { teamId: null, requesterEmail: trusted({ $in: keys }) }],
+    $or: [{ teamId: trusted({ $in: keys }) }, { teamId: null, requesterEmailHash: trusted({ $in: keys }) }],
   }),
 };
 
 const senderKeyOf = (found: Pick<RequestDocument, 'requesterEmail' | 'teamId'>): string =>
-  found.teamId || found.requesterEmail;
+  found.teamId || lookupHash(found.requesterEmail);
 
 // Pages by contact, most recently active conversation first, returning every request of each contact on the page.
 const pageByContact = async (
@@ -185,7 +189,7 @@ const contactPosition = async (filter: Record<string, unknown>, contact: Contact
 };
 
 export const sentPosition = (owner: ChatOwner, subjectEmail: string) =>
-  contactPosition(sentFilter(owner), SUBJECT_CONTACT, subjectEmail);
+  contactPosition(sentFilter(owner), SUBJECT_CONTACT, lookupHash(subjectEmail));
 
 export const receivedPosition = (session: InboxOwner, found: Pick<RequestDocument, 'requesterEmail' | 'teamId'>) =>
   contactPosition(inboxFilter(session), SENDER_CONTACT, senderKeyOf(found));
@@ -205,27 +209,40 @@ const withSearch = (
   return { $and: [filter, { $or: [...fields.map((field) => ({ [field]: pattern })), ...also] }] };
 };
 
+// Names and emails are stored encrypted, so they are matched here rather than in the query.
+const rowsMatching = async (
+  filter: Record<string, unknown>,
+  fields: ('subjectEmail' | 'requesterEmail' | 'requesterName')[],
+  search: string,
+): Promise<Record<string, unknown>[]> => {
+  if (!search) return [];
+  const rows = await RequestModel.find(filter, ['requestId', ...fields]).lean();
+  const pattern = searchPattern(search);
+  const matching = rows.filter((row) => fields.some((field) => pattern.test(row[field])));
+  return matching.length ? [{ requestId: trusted({ $in: matching.map(({ requestId }) => requestId) }) }] : [];
+};
+
 // Subjects show under their Google name, so search finds them by it too.
 const subjectsNamed = async (owner: ChatOwner, search: string): Promise<Record<string, unknown>[]> => {
   if (!search) return [];
-  const [subs, emails] = await Promise.all([
+  const [subs, emailHashes] = await Promise.all([
     RequestModel.distinct('subjectGoogleSub', {
       ...sentFilter(owner),
       subjectGoogleSub: trusted({ $ne: null }),
     }),
-    RequestModel.distinct('subjectEmail', sentFilter(owner)),
+    RequestModel.distinct('subjectEmailHash', sentFilter(owner)),
   ]);
   const accounts = await AccountModel.find(
     {
-      $or: [{ googleSub: trusted({ $in: subs }) }, { email: trusted({ $in: emails }) }],
+      $or: [{ googleSub: trusted({ $in: subs }) }, { emailHash: trusted({ $in: emailHashes }) }],
       displayName: searchPattern(search),
     },
-    { googleSub: 1, email: 1 },
+    { googleSub: 1, emailHash: 1 },
   );
   if (!accounts.length) return [];
   return [
     { subjectGoogleSub: trusted({ $in: accounts.map((account) => account.googleSub) }) },
-    { subjectEmail: trusted({ $in: accounts.map((account) => account.email) }) },
+    { subjectEmailHash: trusted({ $in: accounts.map((account) => account.emailHash) }) },
   ];
 };
 
@@ -235,9 +252,12 @@ export const sentRequestsPage = async (
   cursor: string | undefined,
   search: string,
 ): Promise<RequestsPage> => {
-  const also = await subjectsNamed(owner, search);
+  const also = await Promise.all([
+    subjectsNamed(owner, search),
+    rowsMatching(sentFilter(owner), ['subjectEmail'], search),
+  ]);
   return pageByContact(
-    withSearch(sentFilter(owner), search, ['subjectEmail', 'askerTitle'], also),
+    withSearch(sentFilter(owner), search, ['askerTitle'], also.flat()),
     SUBJECT_CONTACT,
     limit,
     cursor,
@@ -261,9 +281,12 @@ export const receivedRequestsPage = async (
   cursor: string | undefined,
   search: string,
 ): Promise<RequestsPage> => {
-  const also = await teamsNamed(session, search);
+  const also = await Promise.all([
+    teamsNamed(session, search),
+    rowsMatching(inboxFilter(session), ['requesterName', 'requesterEmail'], search),
+  ]);
   return pageByContact(
-    withSearch(inboxFilter(session), search, ['requesterName', 'requesterEmail', 'subjectTitle'], also),
+    withSearch(inboxFilter(session), search, ['subjectTitle'], also.flat()),
     SENDER_CONTACT,
     limit,
     cursor,
@@ -300,7 +323,7 @@ export const unseenAnswerContactCount = (owner: ChatOwner): Promise<number> =>
     {
       ...sentFilter(owner),
       answerUnseen: true,
-      ...(owner.teamId ? { answerSeenBy: trusted({ $ne: owner.requesterEmail.toLowerCase() }) } : {}),
+      ...(owner.teamId ? { answerSeenBy: trusted({ $ne: lookupHash(owner.requesterEmail) }) } : {}),
     },
     SUBJECT_CONTACT.key,
   );
@@ -341,7 +364,7 @@ export const pendingRequestsPage = async (
 
 export const chatFilter = (owner: ChatOwner, subjectEmail: string) => ({
   ...askerScope(owner),
-  subjectEmail: subjectEmail.trim().toLowerCase(),
+  subjectEmailHash: lookupHash(subjectEmail),
 });
 
 export const hasChat = async (owner: ChatOwner, subjectEmail: string): Promise<boolean> =>
@@ -359,16 +382,16 @@ export const waitingInChat = async (owner: ChatOwner, subjectEmail: string): Pro
   return row?.requestId ?? null;
 };
 
-const requestsSince = (filter: { requesterEmail: string } | { subjectEmail: string }, windowMs: number) =>
+const requestsSince = (filter: { requesterEmailHash: string } | { subjectEmailHash: string }, windowMs: number) =>
   RequestModel.countDocuments({ ...filter, createdAt: trusted({ $gte: new Date(Date.now() - windowMs) }) });
 
 // Why a new request is refused when its sender or recipient already got too many, else null.
 export const requestCapError = async (requesterEmail: string, subjectEmail: string): Promise<string | null> => {
-  const sender = requesterEmail.trim().toLowerCase();
-  const recipient = subjectEmail.trim().toLowerCase();
+  const requesterEmailHash = lookupHash(requesterEmail);
+  const subjectEmailHash = lookupHash(subjectEmail);
   const [toRecipient, ...bySender] = await Promise.all([
-    requestsSince({ subjectEmail: recipient }, REQUEST_RECIPIENT_CAP.windowMs),
-    ...REQUEST_SENDER_CAPS.map(({ windowMs }) => requestsSince({ requesterEmail: sender }, windowMs)),
+    requestsSince({ subjectEmailHash }, REQUEST_RECIPIENT_CAP.windowMs),
+    ...REQUEST_SENDER_CAPS.map(({ windowMs }) => requestsSince({ requesterEmailHash }, windowMs)),
   ]);
   if (REQUEST_SENDER_CAPS.some(({ limit }, index) => bySender[index] >= limit)) return REQUEST_ERRORS.senderTooMany;
   if (toRecipient >= REQUEST_RECIPIENT_CAP.limit) return REQUEST_ERRORS.recipientTooMany;
@@ -384,16 +407,18 @@ export const firstAskedIds = async (requests: RequestDocument[]): Promise<Set<st
     {
       $match: {
         $or: [
-          { requesterEmail: { $in: [...new Set(requests.map(({ requesterEmail }) => requesterEmail))] } },
+          {
+            requesterEmailHash: { $in: [...new Set(requests.map(({ requesterEmail }) => lookupHash(requesterEmail)))] },
+          },
           { teamId: { $in: [...new Set(requests.flatMap(({ teamId }) => (teamId ? [teamId] : [])))] } },
         ],
-        subjectEmail: { $in: [...new Set(requests.map(({ subjectEmail }) => subjectEmail))] },
+        subjectEmailHash: { $in: [...new Set(requests.map(({ subjectEmail }) => lookupHash(subjectEmail)))] },
       },
     },
     { $sort: { createdAt: 1 } },
     {
       $group: {
-        _id: { owner: { $ifNull: ['$teamId', '$requesterEmail'] }, subjectEmail: '$subjectEmail' },
+        _id: { owner: { $ifNull: ['$teamId', '$requesterEmailHash'] }, subject: '$subjectEmailHash' },
         requestId: { $first: '$requestId' },
       },
     },
@@ -404,9 +429,9 @@ export const firstAskedIds = async (requests: RequestDocument[]): Promise<Set<st
 export const subjectNames = async (requests: NamedSubject[]): Promise<string[]> => {
   if (!requests.length) return [];
   const subs = [...new Set(requests.flatMap(({ subjectGoogleSub }) => (subjectGoogleSub ? [subjectGoogleSub] : [])))];
-  const emails = [...new Set(requests.map(({ subjectEmail }) => subjectEmail))];
+  const emailHashes = [...new Set(requests.map(({ subjectEmail }) => lookupHash(subjectEmail)))];
   const accounts = await AccountModel.find(
-    { $or: [{ googleSub: trusted({ $in: subs }) }, { email: trusted({ $in: emails }) }] },
+    { $or: [{ googleSub: trusted({ $in: subs }) }, { emailHash: trusted({ $in: emailHashes }) }] },
     { googleSub: 1, email: 1, displayName: 1 },
   );
   const bySub = new Map(accounts.map((account) => [account.googleSub, account.displayName.trim()]));
@@ -425,7 +450,7 @@ export const subjectCharacterOf = async ({
   subjectGoogleSub,
 }: NamedSubject): Promise<CharacterLook | null> => {
   const account = await AccountModel.findOne(
-    subjectGoogleSub ? { googleSub: subjectGoogleSub } : { email: subjectEmail },
+    subjectGoogleSub ? { googleSub: subjectGoogleSub } : { emailHash: lookupHash(subjectEmail) },
     { _id: 0, character: 1 },
   ).lean();
   return account?.character ?? null;

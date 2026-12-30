@@ -1,4 +1,5 @@
 import { CHAT_FILES_MAX, IDEAS_PER_BATCH, QUESTION_MAX_LENGTH } from './question.constants';
+import { HIDDEN_CODE } from './summary.constants';
 
 export const CHAT_COPY = {
   willSend: 'Here’s what will be sent:',
@@ -276,6 +277,8 @@ export const CHAT_COPY = {
   cardExcludedOwn: 'You asked GTP to leave out what {name} sees as “{list}”, so this answer doesn’t cover that.',
   cardExcluded: '{name} asked GTP to leave out {list}, so this answer doesn’t cover that.',
   cardExcludedYou: 'You asked GTP to leave out {list}, so this answer doesn’t cover that.',
+  cardHidden: 'Some details were hidden because they could be sensitive.',
+  cardHiddenCode: HIDDEN_CODE,
   cardCoveredBy: '{name} paid for this check.',
   cardCoveredByTeam: '{name}’s team paid for this check.',
   answerAskedOne: '{asker} asked you a question.',

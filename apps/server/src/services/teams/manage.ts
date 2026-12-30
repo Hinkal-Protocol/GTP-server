@@ -1,6 +1,7 @@
 import { comparableName, TEAM_MEMBER_STATUS, TEAM_NAME_MAX_LENGTH, TEAM_ROLE } from '@gtp/shared';
 import { deleteProfilePicture } from '@/API';
 import { TEAM_ERRORS } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { DraftModel, TeamMemberModel, TeamModel } from '@/models';
 import { syncSubscription } from '@/services/billing/fulfill';
@@ -38,7 +39,7 @@ export const replaceTeamPicture = async (teamId: string, picture: string | null)
 export const teammateOf = (teamId: string, email: unknown) =>
   TeamMemberModel.findOne({
     teamId,
-    email: typeof email === 'string' ? email.trim().toLowerCase() : '',
+    emailHash: lookupHash(typeof email === 'string' ? email : ''),
     removedAt: null,
   }).lean<TeamMemberDocument>();
 
@@ -50,14 +51,17 @@ export const invitedMemberOf = async (teamId: string, email: unknown): Promise<T
 export const setMemberRole = async (member: TeamMemberDocument, role: unknown): Promise<string | null> => {
   if (member.role === TEAM_ROLE.owner) return TEAM_ERRORS.ownerLocked;
   if (!isInvitableRole(role)) return TEAM_ERRORS.roleInvalid;
-  await TeamMemberModel.updateOne({ teamId: member.teamId, email: member.email, removedAt: null }, { $set: { role } });
+  await TeamMemberModel.updateOne(
+    { teamId: member.teamId, emailHash: lookupHash(member.email), removedAt: null },
+    { $set: { role } },
+  );
   return null;
 };
 
 export const removeMember = async (member: TeamMemberDocument): Promise<string | null> => {
   if (member.role === TEAM_ROLE.owner) return TEAM_ERRORS.ownerLocked;
   await TeamMemberModel.updateOne(
-    { teamId: member.teamId, email: member.email, removedAt: null },
+    { teamId: member.teamId, emailHash: lookupHash(member.email), removedAt: null },
     { $set: { removedAt: new Date(), inviteTokenHash: null } },
   );
   if (member.googleSub) await DraftModel.deleteMany({ owner: member.googleSub, teamId: member.teamId });

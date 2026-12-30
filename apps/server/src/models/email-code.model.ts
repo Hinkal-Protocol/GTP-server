@@ -1,9 +1,11 @@
 import mongoose, { Schema } from 'mongoose';
 import type { EmailCodeDocument } from '@/types';
+import { encryptedString } from '@/functions/crypto/encryption';
 
 const emailCodeSchema = new Schema<EmailCodeDocument>(
   {
-    email: { type: String, required: true, unique: true, lowercase: true },
+    email: { ...encryptedString, required: true, lowercase: true },
+    emailHash: { type: String, required: true, unique: true },
     codeHash: { type: String, default: '' }, // cleared once the code is used
     expiresAt: { type: Date, required: true },
     attempts: { type: Number, default: 0 },

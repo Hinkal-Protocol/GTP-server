@@ -50,6 +50,8 @@ export const decryptBuffer = (value?: Buffer | mongo.Binary | null) => {
 
 export const hmacText = (value: string): string => createHmac('sha256', hashKey).update(value).digest('base64');
 
+export const lookupHash = (value: string): string => hmacText(value.trim().toLowerCase());
+
 export const encryptedString = { type: String, set: encryptText, get: decryptText };
 export const encryptedJson = { type: Schema.Types.Mixed, set: encryptJson, get: decryptJson };
 export const encryptedBuffer = { type: Buffer, set: encryptBuffer, get: decryptBuffer };

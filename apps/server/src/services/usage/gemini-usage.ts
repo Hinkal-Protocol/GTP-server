@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { API_ERROR_CODES } from '@gtp/shared';
 import { OVERDRAFT_FEATURES, OVERDRAFT_MAX_USD, USAGE_ERRORS } from '@/constants';
 import { CheckHoldError } from '@/errors';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { GeminiUsageModel } from '@/models';
 import { startScheduledPlan } from '@/services/billing/switch';
@@ -69,6 +70,7 @@ export const recordGeminiUsage = async (
     const usd = usdOf(tokens, new Date());
     await GeminiUsageModel.create({
       by,
+      byHash: lookupHash(by),
       feature: request.feature,
       questionId: questionId ? String(questionId) : null,
       tokens,

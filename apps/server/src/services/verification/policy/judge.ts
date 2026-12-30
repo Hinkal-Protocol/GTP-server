@@ -1,6 +1,6 @@
 import type { ArtifactReason, CheckDepth, EvidenceSourceId, Predicate } from '@gtp/shared';
 import type { EvidenceEvent, JudgeContext, PersonCheck, PolicyResult, SenderList, SenderProfile } from '@/types';
-import { excludedLine, isWithheldEvent, sanitizeText, withSubjectName } from './privacy';
+import { excludedLine, hidesDetails, isWithheldEvent, sanitizeText, withSubjectName } from './privacy';
 import { sourcesUsed } from './metrics';
 import {
   ANSWER_LANGUAGE_MAX_TOKENS,
@@ -46,7 +46,7 @@ import {
   SUMMARY_REF,
   valuesOrThrow,
 } from '@gtp/shared';
-import { Logger, messageFrom } from '@/functions/utils';
+import { Logger, messageFrom, recordTime } from '@/functions/utils';
 import { Gemini } from '@/API';
 import { isOutOfUsage } from '@/services/usage/gemini-usage';
 import {
@@ -100,7 +100,7 @@ const eventDigest = (events: EvidenceEvent[], ids: Map<EvidenceEvent, string>) =
     direction: event.direction,
     start_date: event.start_date,
     end_date: event.end_date,
-    date: event.timestamp.slice(0, ISO_DATE_LENGTH),
+    ...recordTime(event.timestamp),
     confidence: event.confidence,
     source: event.source,
     corroboration: event.corroboration_count,
@@ -112,10 +112,16 @@ const disclosureFor = (events: EvidenceEvent[], summary: string): PolicyResult['
   summary,
 });
 
-const resultFrom = (events: EvidenceEvent[], summary: string, reasons: ArtifactReason[] = []): PolicyResult => ({
+const resultFrom = (
+  events: EvidenceEvent[],
+  summary: string,
+  reasons: ArtifactReason[] = [],
+  isHidden = false,
+): PolicyResult => ({
   disclosure: {
     ...disclosureFor(events, summary),
     ...(reasons.length > 0 && { reasons }),
+    ...(isHidden && { hidden: true }),
   },
 });
 
@@ -584,7 +590,7 @@ export const judgeQuestion = async (
   try {
     const client = new Gemini();
     const asked = [predicate.subject, predicate.question].filter(Boolean).join('\n');
-    const shareable = events.filter((event) => !isWithheldEvent(event, context.depth, asked));
+    const shareable = events.filter((event) => !isWithheldEvent(event));
     const [evidence, language] = await Promise.all([
       evidenceBlock(client, shareable, predicate, context),
       answerLanguage(client, predicate, context),
@@ -629,7 +635,8 @@ export const judgeQuestion = async (
     const summary = sanitizeText(written, context.depth, asked) || UNSHAREABLE_SUMMARY;
 
     const ordered = citedFirst(summary, reasons, context.language);
-    return resultFrom(events, ordered.summary, ordered.reasons);
+    const isHidden = shareable.length < events.length || hidesDetails(draftText(guarded), context.depth, asked);
+    return resultFrom(events, ordered.summary, ordered.reasons, isHidden);
   } catch (error) {
     if (isOutOfUsage(error)) throw error;
     // A JSON parse message can echo evidence text, so only its kind is logged.

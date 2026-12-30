@@ -10,6 +10,7 @@ import {
   USAGE_WRITE_RETRIES,
 } from '@/constants';
 import { HoldRaceError } from '@/errors';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { UsageBalanceModel } from '@/models';
 import { reportPaygUsage } from '@/services/billing/meter';
@@ -18,10 +19,11 @@ import { heldUsd, isIpPayer, isTeamPayer, liveHolds, remainingUsd, spendFrom } f
 
 const startingBalance = (payer: string) => ({
   payer,
+  payerHash: lookupHash(payer),
   freeUsd: isIpPayer(payer) || isTeamPayer(payer) ? 0 : FREE_GRANT_USD,
 });
 
-const withDefaults = (balance: StoredUsageBalance): UsageBalanceDocument => ({
+export const withDefaults = (balance: StoredUsageBalance): UsageBalanceDocument => ({
   ...balance,
   giftedUsd: balance.giftedUsd ?? 0,
   giftedUsedUsd: balance.giftedUsedUsd ?? 0,
@@ -39,20 +41,24 @@ const withDefaults = (balance: StoredUsageBalance): UsageBalanceDocument => ({
   switchClaimedUntil: balance.switchClaimedUntil ?? null,
 });
 
+export const newBalance = (payer: string): UsageBalanceDocument =>
+  new UsageBalanceModel(startingBalance(payer)).toObject<UsageBalanceDocument>({ getters: true, virtuals: false });
+
 export const peekBalance = async (payer: string): Promise<UsageBalanceDocument> => {
-  const balance = await UsageBalanceModel.findOne({ payer }).lean<StoredUsageBalance>();
-  return balance
-    ? withDefaults(balance)
-    : new UsageBalanceModel(startingBalance(payer)).toObject<UsageBalanceDocument>();
+  const balance = await UsageBalanceModel.findOne({ payerHash: lookupHash(payer) }).lean<StoredUsageBalance>();
+  return balance ? withDefaults(balance) : newBalance(payer);
 };
 
 export const usageRevisionOf = async (payer: string): Promise<number> =>
-  (await UsageBalanceModel.findOne({ payer }, { revision: 1 }).lean<Pick<UsageBalanceDocument, 'revision'>>())
-    ?.revision ?? 0;
+  (
+    await UsageBalanceModel.findOne({ payerHash: lookupHash(payer) }, { revision: 1 }).lean<
+      Pick<UsageBalanceDocument, 'revision'>
+    >()
+  )?.revision ?? 0;
 
 export const balanceOf = async (payer: string): Promise<UsageBalanceDocument> => {
   const balance = await UsageBalanceModel.findOneAndUpdate(
-    { payer },
+    { payerHash: lookupHash(payer) },
     { $setOnInsert: startingBalance(payer) },
     { upsert: true, new: true },
   ).lean<StoredUsageBalance>();
@@ -73,7 +79,7 @@ export const spendUsage = async (
   const spend = spendFrom(balance, usd, now);
   const held = Boolean(questionId) && balance.holds.some((hold) => hold.questionId === questionId);
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, revision: balance.revision },
+    { payerHash: lookupHash(payer), revision: balance.revision },
     {
       $set: { ...spend, ...expiry },
       $inc: { revision: 1, tokensUsed: tokens, ...(held && { 'holds.$[own].usd': -usd }) },
@@ -92,7 +98,7 @@ export const spendUsage = async (
     return;
   }
   await UsageBalanceModel.updateOne(
-    { payer },
+    { payerHash: lookupHash(payer) },
     { $inc: { overUsd: usd, tokensUsed: tokens, revision: 1, ...(held && { 'holds.$[own].usd': -usd }) } },
     held ? { arrayFilters: [{ 'own.questionId': questionId }] } : {},
   );
@@ -107,7 +113,7 @@ export const settleUsage = async (payer: string, attempt = 0): Promise<void> => 
   const spend = spendFrom(balance, 0, new Date());
   if (spend.overUsd >= balance.overUsd) return;
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, revision: balance.revision },
+    { payerHash: lookupHash(payer), revision: balance.revision },
     { $set: spend, $inc: { revision: 1 } },
   );
   if (modifiedCount) {
@@ -127,7 +133,7 @@ export const holdUsage = async (payer: string, questionId: string, usd: number, 
   if (remainingUsd(balance, now) - heldUsd(others) <= usd) return false;
   const stale = new Date(now.getTime() - CHECK_STALE_MS);
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, holdsRevision: balance.holdsRevision || trusted({ $in: [0, null] }) },
+    { payerHash: lookupHash(payer), holdsRevision: balance.holdsRevision || trusted({ $in: [0, null] }) },
     [
       {
         $set: {

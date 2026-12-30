@@ -18,6 +18,7 @@ export interface ArtifactDisclosure {
   granola_history_days?: number;
   depth?: CheckDepth;
   excluded?: string;
+  hidden?: boolean;
   accounts?: ArtifactAccount[];
   summary: string;
   reasons?: ArtifactReason[];

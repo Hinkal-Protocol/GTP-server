@@ -17,6 +17,7 @@ import {
   QUESTION_ERRORS,
   TEAM_ERRORS,
 } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { chatFiles, isReadableFile, Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { DraftModel } from '@/models';
@@ -79,6 +80,7 @@ export const saveDraft = async (req: Request, res: Response) => {
     const session = await requireSession(req, res);
     if (!session) return undefined;
     const owner = session.googleSub;
+    const subject = subjectEmail?.trim().slice(0, DRAFT_EMAIL_MAX);
     const space = await spaceOf(req, session);
     if (!space) return res.status(HttpStatus.Forbidden).json({ error: TEAM_ERRORS.notMember });
 
@@ -99,7 +101,7 @@ export const saveDraft = async (req: Request, res: Response) => {
         $setOnInsert: {
           createdAt: new Date(),
           teamId: space.teamId,
-          ...(subjectEmail && { subjectEmail: subjectEmail.trim().slice(0, DRAFT_EMAIL_MAX) }),
+          ...(subject && { subjectEmail: subject, subjectEmailHash: lookupHash(subject) }),
         },
       },
       { upsert: true },
@@ -137,7 +139,7 @@ export const detachDraft = async (req: Request, res: Response) => {
 
     await DraftModel.updateOne(
       { owner: session.googleSub, draftId },
-      { $unset: { subjectEmail: '' }, $set: { updatedAt: new Date() } },
+      { $unset: { subjectEmail: '', subjectEmailHash: '' }, $set: { updatedAt: new Date() } },
     );
     return res.status(HttpStatus.Ok).json({ ok: true });
   } catch (error) {

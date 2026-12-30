@@ -17,6 +17,10 @@ export const PAGE_HEADS: Record<string, { title: string; description: string }> 
     description:
       'Request API access to GTP. Tell us what you want to verify and where it happens in your flow, and we’ll work with your team to fit GTP in.',
   },
+  '/contact': {
+    title: pageTitle('Contact'),
+    description: 'Reach the GTP team by email or on Discord.',
+  },
   '/blog': {
     title: pageTitle('Blog'),
     description: 'Customer stories, explainers and guides from the team building GTP.',

@@ -83,8 +83,10 @@ export const uploadBlogImage = async (imageId: string, mimeType: string, data: B
 
 export const shareImageUrl = (name: string): string => `${SHARE_IMAGE_URL}/${name}`;
 
-export const saveShareImage = async (jpeg: Buffer): Promise<string> => {
-  const name = `${randomBytes(SHARE_IMAGE_NAME_BYTES).toString('hex')}.jpg`;
+export const saveShareImage = async (
+  jpeg: Buffer,
+  name = `${randomBytes(SHARE_IMAGE_NAME_BYTES).toString('hex')}.jpg`,
+): Promise<string> => {
   await shareImages.file(name).save(jpeg, {
     resumable: false,
     contentType: 'image/jpeg',

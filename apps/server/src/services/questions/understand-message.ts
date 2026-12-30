@@ -43,6 +43,7 @@ import { sharpenQuestion } from './sharpen-question';
 interface UnderstandReply {
   intent?: unknown;
   question?: unknown;
+  answerNote?: unknown;
   files?: unknown;
   lead?: unknown;
   ideas?: unknown;
@@ -552,11 +553,13 @@ const replyTo = async (
   }
 
   const asked = lines(reply?.question);
-  const written = asked && ownWords(asked, context) ? asked : lines(context.message);
+  const own = Boolean(asked) && ownWords(asked, context);
+  const written = own ? asked : lines(context.message);
+  const answerNote = own ? text(reply?.answerNote) : '';
   const files = sharedFilesOf(reply?.files, context);
   const kept = await withoutAddresses(written, reply ? recipientsOf(reply, context) : []);
   const question = text(kept);
-  const sharpened = await sharpenQuestion(kept, files);
+  const sharpened = await sharpenQuestion(kept, files, answerNote);
   // An off-topic question would wait for an edit that never comes, so it gets the off-topic reply instead.
   if (sharpened.kind === SHARPEN_KIND.offTopic) return { intent: MESSAGE_INTENT.offTopic };
   return { intent: MESSAGE_INTENT.question, question, sharpened, ...(files.length > 0 && { files }) };

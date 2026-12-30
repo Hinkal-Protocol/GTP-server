@@ -7,8 +7,8 @@ import { chatTurnSchema } from './request.model';
 
 const feedbackSchema = new Schema<FeedbackDocument>(
   {
-    by: { type: String, required: true },
-    email: { type: String, default: null, lowercase: true },
+    byHash: { type: String, required: true },
+    email: { ...encryptedString, default: null, lowercase: true },
     kind: { type: String, enum: Object.values(FEEDBACK_KIND), required: true },
     target: { type: String, required: true },
     text: { ...encryptedString, required: true },
@@ -23,7 +23,7 @@ const feedbackSchema = new Schema<FeedbackDocument>(
 );
 
 feedbackSchema.plugin(mongooseLeanGetters, { defaultLeanOptions: { getters: true } });
-feedbackSchema.index({ by: 1, kind: 1, target: 1, textHash: 1 }, { unique: true });
+feedbackSchema.index({ byHash: 1, kind: 1, target: 1, textHash: 1 }, { unique: true });
 feedbackSchema.index({ rating: 1, updatedAt: -1 });
 
 export const FeedbackModel = mongoose.model<FeedbackDocument>('Feedback', feedbackSchema);

@@ -59,6 +59,8 @@ export const CHAT_COPY_NOTES: Record<string, string> = {
   cardExcludedOwn:
     '{name} is the questioner; {list} is the short phrase GTP shows them, written about the person, such as "their GitHub account"',
   cardExcludedYou: '{list} is a short phrase GTP wrote to the person, such as "your GitHub account"',
+  cardHiddenCode:
+    'stands in an answer where a key, reference code, card number or bank account was removed; keep the square brackets',
   exclusionsSees: 'small label above the exact line the questioner will see under each answer',
   cardNoteAdd: 'button that sends the person’s own note on an answer',
   cardNoteSave: 'button that saves the changed note',

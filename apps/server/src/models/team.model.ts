@@ -9,7 +9,7 @@ const teamSchema = new Schema<TeamDocument>(
     name: { ...encryptedString, required: true },
     picture: { type: String, default: null },
     ownerSub: { type: String, required: true, index: true },
-    ownerEmail: { type: String, required: true, lowercase: true },
+    ownerEmail: { ...encryptedString, required: true, lowercase: true },
     activatedAt: { type: Date, default: null },
     deletedAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now },

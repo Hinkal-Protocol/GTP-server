@@ -1,6 +1,7 @@
 import type { PaidPlan } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { OVER_USD_RATE, PAYG_CANCELING, STRIPE_SUBSCRIPTION_STATUS, USAGE_WRITE_RETRIES } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { UsageBalanceModel } from '@/models';
 import { noteUsageBack } from '@/services/requests/usage-notice';
 import { balanceOf, settleUsage } from '@/services/usage/balances';
@@ -27,7 +28,7 @@ interface PlanState {
 export const saveCustomer = async (payer: string, customerId: string): Promise<string> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne(
-    { payer, stripeCustomerId: null },
+    { payerHash: lookupHash(payer), stripeCustomerId: null },
     { $set: { stripeCustomerId: customerId }, $inc: { revision: 1 } },
   );
   return (await balanceOf(payer)).stripeCustomerId ?? customerId;
@@ -39,7 +40,7 @@ export const startPlanPeriod = async (period: PlanPeriod, attempt = 0): Promise<
   if (balance.plan && balance.subscriptionId !== subscriptionId) return false;
   if (balance.periodStart?.getTime() === start.getTime()) return true;
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, revision: balance.revision },
+    { payerHash: lookupHash(payer), revision: balance.revision },
     {
       $set: {
         plan,
@@ -75,7 +76,7 @@ export const updatePlan = async ({
 }: PlanState): Promise<void> => {
   await balanceOf(payer);
   await UsageBalanceModel.updateOne(
-    { payer, subscriptionId: trusted({ $in: [subscriptionId, null] }) },
+    { payerHash: lookupHash(payer), subscriptionId: trusted({ $in: [subscriptionId, null] }) },
     { $set: { status, cancelsAt, scheduledPlan, subscriptionId }, $inc: { revision: 1 } },
   );
   await settleUsage(payer);
@@ -83,7 +84,7 @@ export const updatePlan = async ({
 
 export const endPlan = async (payer: string, subscriptionId: string): Promise<void> => {
   await UsageBalanceModel.updateOne(
-    { payer, subscriptionId },
+    { payerHash: lookupHash(payer), subscriptionId },
     {
       $set: {
         plan: null,
@@ -101,7 +102,7 @@ export const endPlan = async (payer: string, subscriptionId: string): Promise<vo
 
 export const giftUsage = async (payer: string, usd: number): Promise<UsageBalanceDocument> => {
   await balanceOf(payer);
-  await UsageBalanceModel.updateOne({ payer }, { $inc: { giftedUsd: usd, revision: 1 } });
+  await UsageBalanceModel.updateOne({ payerHash: lookupHash(payer) }, { $inc: { giftedUsd: usd, revision: 1 } });
   await settleUsage(payer);
   await noteUsageBack(payer);
   return balanceOf(payer);
@@ -119,7 +120,7 @@ export const syncPaygPeriod = async (period: PaygPeriod, attempt = 0): Promise<b
     balance.paygSubscriptionId !== subscriptionId || balance.paygPeriodStart?.getTime() !== start.getTime();
   const debt = newMonth && status === STRIPE_SUBSCRIPTION_STATUS.active ? paygDebtOf(balance, new Date()) : 0;
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, revision: balance.revision },
+    { payerHash: lookupHash(payer), revision: balance.revision },
     {
       $set: {
         paygSubscriptionId: subscriptionId,
@@ -142,7 +143,7 @@ export const syncPaygPeriod = async (period: PaygPeriod, attempt = 0): Promise<b
 
 export const endPayg = async (payer: string, subscriptionId: string): Promise<void> => {
   await UsageBalanceModel.updateOne(
-    { payer, paygSubscriptionId: subscriptionId },
+    { payerHash: lookupHash(payer), paygSubscriptionId: subscriptionId },
     {
       $set: {
         paygSubscriptionId: null,
@@ -157,14 +158,17 @@ export const endPayg = async (payer: string, subscriptionId: string): Promise<vo
 
 export const markPaygCanceling = async (payer: string, subscriptionId: string): Promise<void> => {
   await UsageBalanceModel.updateOne(
-    { payer, paygSubscriptionId: subscriptionId },
+    { payerHash: lookupHash(payer), paygSubscriptionId: subscriptionId },
     { $set: { paygStatus: PAYG_CANCELING }, $inc: { revision: 1 } },
   );
 };
 
 export const setPaygLimit = async (payer: string, limitUsd: number): Promise<void> => {
   await balanceOf(payer);
-  await UsageBalanceModel.updateOne({ payer }, { $set: { paygLimitUsd: limitUsd }, $inc: { revision: 1 } });
+  await UsageBalanceModel.updateOne(
+    { payerHash: lookupHash(payer) },
+    { $set: { paygLimitUsd: limitUsd }, $inc: { revision: 1 } },
+  );
   await settleUsage(payer);
   await noteUsageBack(payer);
 };

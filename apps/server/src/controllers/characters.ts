@@ -13,6 +13,7 @@ import {
 import { trusted } from 'mongoose';
 import { deleteProfilePicture, profilePictureUrl, saveProfilePicture } from '@/API';
 import { BLOG_IMAGE_SIGNATURES, CHARACTER_ERRORS, ERROR_MESSAGES } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { requireSession } from '@/middlewares/requireSession';
 import { AccountModel, RequestModel, TeamMemberModel } from '@/models';
@@ -55,7 +56,7 @@ export const listCharacters = async (req: Request, res: Response) => {
     ]);
     const accounts = await AccountModel.find(
       {
-        email: trusted({ $in: [...people] }),
+        emailHash: trusted({ $in: [...people].map(lookupHash) }),
         $or: [{ character: trusted({ $ne: null }) }, { picture: trusted({ $ne: null }) }],
       },
       { _id: 0, email: 1, character: 1, picture: 1 },

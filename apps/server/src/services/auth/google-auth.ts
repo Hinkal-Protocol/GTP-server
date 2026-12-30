@@ -12,6 +12,7 @@ import {
   SESSION_ENTRY_SEPARATOR,
   SESSION_MAX_AGE_MS,
 } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { AccountModel } from '@/models';
 import type { AccountDocument, SessionAccount, SessionEntry } from '@/types';
 
@@ -50,7 +51,7 @@ export const accountForSignIn = async (
   const account =
     (await AccountModel.findOne({ $or: [{ googleSub: identity.sub }, { linkedGoogleSub: identity.sub }] })) ??
     (await AccountModel.findOne({
-      email: identity.email,
+      emailHash: lookupHash(identity.email),
       googleSub: trusted({ $regex: `^${INVITE_ACCOUNT_PREFIX}` }),
       linkedGoogleSub: null,
     })) ??
@@ -58,6 +59,7 @@ export const accountForSignIn = async (
 
   if (account.googleSub !== identity.sub) account.linkedGoogleSub = identity.sub;
   account.email = identity.email;
+  account.emailHash = lookupHash(identity.email);
   account.displayName = identity.name ?? account.displayName;
   account.avatarUrl = identity.picture ?? account.avatarUrl;
 

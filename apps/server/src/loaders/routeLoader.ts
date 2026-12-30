@@ -15,6 +15,7 @@ import savedQuestionRoutes from '@/routes/savedQuestions';
 import blockedEmailRoutes from '@/routes/blockedEmails';
 import characterRoutes from '@/routes/characters';
 import geminiUsageRoutes from '@/routes/geminiUsage';
+import adminBillingRoutes from '@/routes/adminBilling';
 import blogRoutes from '@/routes/blog';
 import { BASE_URL, IS_TEE } from '@/constants';
 import billingRoutes from '@/routes/billing';
@@ -42,6 +43,7 @@ export const loadRoutes = (app: Express) => {
   app.use(BASE_URL, billingRoutes);
   app.use(BASE_URL, teamRoutes);
   app.use(BASE_URL, geminiUsageRoutes);
+  app.use(BASE_URL, adminBillingRoutes);
   app.use(BASE_URL, blogRoutes);
   app.use(BASE_URL, shareRoutes);
   if (IS_TEE) app.use(BASE_URL, attestationRoutes);

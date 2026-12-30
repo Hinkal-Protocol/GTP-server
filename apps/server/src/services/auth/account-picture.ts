@@ -16,6 +16,7 @@ import {
 } from '@gtp/shared';
 import { profilePictureExists, profilePictureUrl, saveCharacterPicture } from '@/API';
 import { CHARACTER_PICTURE_FOLDER, CHARACTER_PICTURE_SIZE } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { AccountModel } from '@/models';
 
@@ -94,7 +95,11 @@ const characterPictureOf = async (look: CharacterLook): Promise<string | null> =
 };
 
 export const accountPictureOf = async (filter: { email: string } | { googleSub: string }): Promise<string | null> => {
-  const account = await AccountModel.findOne(filter, { email: 1, picture: 1, character: 1 });
+  const account = await AccountModel.findOne('email' in filter ? { emailHash: lookupHash(filter.email) } : filter, {
+    email: 1,
+    picture: 1,
+    character: 1,
+  });
   if (account?.picture) return profilePictureUrl(account.picture);
   const email = account?.email ?? ('email' in filter ? filter.email : '');
   return email ? characterPictureOf(account?.character ?? defaultCharacterLook(email)) : null;

@@ -4,7 +4,7 @@ import { STRIPE_LIST_MAX, UNPAID_INVOICE_STATUSES } from '@/constants';
 import { Logger, messageFrom } from '@/functions/utils';
 import { stripe } from './stripe';
 
-const isPaygInvoice = (invoice: Stripe.Invoice): boolean =>
+export const isPaygInvoice = (invoice: Stripe.Invoice): boolean =>
   invoice.parent?.subscription_details?.metadata?.kind === PAY_AS_YOU_GO;
 
 const chargeInvoice = async (invoiceId: string): Promise<boolean> => {

@@ -14,6 +14,7 @@ import {
 import { billingSettingsUrl } from '@/functions/http';
 import { sendEmail } from '@/functions/mail';
 import { Logger } from '@/functions/utils';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { UsageBalanceModel } from '@/models';
 import { peekBalance } from '@/services/usage/balances';
 import { canStartScheduledPlan, isTeamPayer, monthlyRoom, planUsable } from '@/services/usage/spend';
@@ -89,7 +90,7 @@ export const claimPlanSwitch = async (payer: string): Promise<Date | null> => {
   const now = new Date();
   const until = new Date(now.getTime() + PLAN_SWITCH_CLAIM_MS);
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, switchClaimedUntil: trusted({ $not: { $gt: now } }) },
+    { payerHash: lookupHash(payer), switchClaimedUntil: trusted({ $not: { $gt: now } }) },
     { $set: { switchClaimedUntil: until } },
   );
   return modifiedCount ? until : null;
@@ -97,7 +98,10 @@ export const claimPlanSwitch = async (payer: string): Promise<Date | null> => {
 
 export const releasePlanSwitch = async (payer: string, until: Date): Promise<void> => {
   try {
-    await UsageBalanceModel.updateOne({ payer, switchClaimedUntil: until }, { $set: { switchClaimedUntil: null } });
+    await UsageBalanceModel.updateOne(
+      { payerHash: lookupHash(payer), switchClaimedUntil: until },
+      { $set: { switchClaimedUntil: null } },
+    );
   } catch (error) {
     Logger.error('releasing a plan switch failed:', error);
   }
@@ -220,7 +224,7 @@ export const startScheduledPlan = async (payer: string, needUsd = 0): Promise<bo
       return false;
     }
     const { modifiedCount } = await UsageBalanceModel.updateOne(
-      { payer, scheduledPlan, earlyStartTried: trusted({ $ne: true }) },
+      { payerHash: lookupHash(payer), scheduledPlan, earlyStartTried: trusted({ $ne: true }) },
       { $set: { scheduledPlan: null, earlyStartTried: true }, $inc: { revision: 1 } },
     );
     if (!modifiedCount) return false;
@@ -274,7 +278,10 @@ export const switchPlan = async (
     if (scheduleId) await stripe.subscriptionSchedules.release(scheduleId);
     return (await movePlanNow(subscription, plan, creditUsd)) ?? NOTHING_CHARGED;
   }
-  await UsageBalanceModel.updateOne({ payer }, { $set: { earlyStartTried: true }, $inc: { revision: 1 } });
+  await UsageBalanceModel.updateOne(
+    { payerHash: lookupHash(payer) },
+    { $set: { earlyStartTried: true }, $inc: { revision: 1 } },
+  );
   if ((await scheduledPlanOf(subscription)) !== plan) await scheduleSwitch(subscription, plan);
   const move = await movePlanNow(subscription, plan, creditUsd);
   if (move && !move.payUrl) await sendPlanStartedEmail(balance, plan, move.chargedUsd);

@@ -1,11 +1,12 @@
 import { PAYG_METER_DECIMALS, PAYG_METER_EVENT, STRIPE_METER_EVENT_SENT, USAGE_WRITE_RETRIES } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { UsageBalanceModel } from '@/models';
 import type { StoredUsageBalance } from '@/types';
 import { stripe } from './stripe';
 
 export const reportPaygUsage = async (payer: string, attempt = 0): Promise<void> => {
-  const balance = await UsageBalanceModel.findOne({ payer }).lean<StoredUsageBalance>();
+  const balance = await UsageBalanceModel.findOne({ payerHash: lookupHash(payer) }).lean<StoredUsageBalance>();
   if (!balance?.stripeCustomerId || !balance.paygSubscriptionId) return;
   const { paygSubscriptionId, paygPeriodStart = null } = balance;
   const used = balance.paygUsedUsd ?? 0;
@@ -13,7 +14,12 @@ export const reportPaygUsage = async (payer: string, attempt = 0): Promise<void>
   const unreported = used - reportedBefore;
   if (unreported <= 0) return;
   const { modifiedCount } = await UsageBalanceModel.updateOne(
-    { payer, paygSubscriptionId, paygPeriodStart, paygReportedUsd: balance.paygReportedUsd ?? null },
+    {
+      payerHash: lookupHash(payer),
+      paygSubscriptionId,
+      paygPeriodStart,
+      paygReportedUsd: balance.paygReportedUsd ?? null,
+    },
     { $set: { paygReportedUsd: used } },
   );
   if (!modifiedCount) {
@@ -32,7 +38,7 @@ export const reportPaygUsage = async (payer: string, attempt = 0): Promise<void>
   } catch (error) {
     if (error instanceof Error && STRIPE_METER_EVENT_SENT.test(error.message)) return;
     await UsageBalanceModel.updateOne(
-      { payer, paygSubscriptionId, paygPeriodStart },
+      { payerHash: lookupHash(payer), paygSubscriptionId, paygPeriodStart },
       { $inc: { paygReportedUsd: -unreported } },
     ).catch((rollbackError: unknown) =>
       Logger.error(`Rolling back $${unreported} reported for ${paygSubscriptionId} failed:`, rollbackError),

@@ -1,5 +1,6 @@
 import { QUESTION_DECISION, REQUEST_STATUS } from '@gtp/shared';
 import { trusted } from 'mongoose';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { AccountModel, RequestModel } from '@/models';
 import type { RequestDocument } from '@/types';
 import { touched } from './activity';
@@ -16,7 +17,7 @@ export const rememberInviteMessage = async (requestId: string, messageId: string
 };
 
 const usesGtp = async ({ subjectGoogleSub, subjectEmail }: RequestDocument): Promise<boolean> =>
-  Boolean(subjectGoogleSub) || Boolean(await AccountModel.exists({ email: subjectEmail.trim().toLowerCase() }));
+  Boolean(subjectGoogleSub) || Boolean(await AccountModel.exists({ emailHash: lookupHash(subjectEmail) }));
 
 const giveUp = async (filter: ReturnType<typeof waitingOn> | { requestId: string }, bouncedId = ''): Promise<void> => {
   const found = await RequestModel.findOneAndUpdate(

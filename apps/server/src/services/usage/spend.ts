@@ -26,6 +26,7 @@ import {
   TOKENS_PER_MILLION,
   USAGE_WALLETS,
 } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { networkOf } from '@/functions/http';
 import type {
   CheckNeed,
@@ -34,6 +35,7 @@ import type {
   UsageBalanceDocument,
   UsageBucket,
   UsageHold,
+  UsageLedger,
   UsageRooms,
   UsageSpend,
   UsageWallet,
@@ -50,7 +52,7 @@ export const isTeamPayer = (payer: string): boolean => payer.startsWith(TEAM_PAY
 export const teamIdOfPayer = (payer: string): string => payer.slice(TEAM_PAYER_PREFIX.length);
 
 export const askedByFilter = (payer: string): Record<string, unknown> =>
-  isTeamPayer(payer) ? { teamId: teamIdOfPayer(payer) } : { requesterEmail: payer.toLowerCase(), teamId: null };
+  isTeamPayer(payer) ? { teamId: teamIdOfPayer(payer) } : { requesterEmailHash: lookupHash(payer), teamId: null };
 
 export const tokenTotal = ({ input, output, thinking }: GeminiTokenCounts): number => input + output + thinking;
 
@@ -308,4 +310,26 @@ export const usageSummaryOf = (balance: UsageBalanceDocument, now: Date, needs: 
     scheduledPlan: balance.scheduledPlan,
     canPayForCheck: canPayForCheck(balance, now, needs),
   };
+};
+
+const grantedUsd = ({ monthlyUsd, giftedUsd, freeUsd }: UsageBalanceDocument): number =>
+  monthlyUsd + giftedUsd + freeUsd;
+
+export const usageLedgerOf = (balance: UsageBalanceDocument, now: Date): UsageLedger => {
+  const allocatedUsd = totalUsd(balance, now) || grantedUsd(balance);
+  const leftUsd = Math.max(0, includedLeftUsd(balance, now));
+  return {
+    allocatedUsd,
+    usedUsd: Math.max(0, allocatedUsd - leftUsd),
+    remainingUsd: leftUsd,
+    usedPercent: allocatedUsd > 0 ? 100 - percentOf(leftUsd, allocatedUsd) : 0,
+  };
+};
+
+const paygTotalUsd = (balance: UsageBalanceDocument): number =>
+  paygUsable(balance) ? (balance.paygLimitUsd ?? 0) / PAYG_MARKUP : 0;
+
+export const checkRoomUsedPercent = (balance: UsageBalanceDocument, now: Date): number => {
+  const totalRoomUsd = usageLedgerOf(balance, now).allocatedUsd + paygTotalUsd(balance) - CHECK_RESERVE_USD;
+  return 100 - percentOf(remainingUsd(balance, now) - CHECK_RESERVE_USD, totalRoomUsd);
 };

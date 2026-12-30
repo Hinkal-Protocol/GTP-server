@@ -6,6 +6,7 @@ import { TeamModel } from '@/models';
 import { activateTeam } from '@/services/teams/teams';
 import { isTeamPayer, teamIdOfPayer } from '@/services/usage/spend';
 import type { TeamDocument } from '@/types';
+import { moveSubscriptionsToDefaultCard } from './cards';
 import { endPayg, endPlan, markPaygCanceling, startPlanPeriod, syncPaygPeriod, updatePlan } from './grants';
 import { chargeDraftsOf, chargePaygDraft } from './invoices';
 import { reportPaygUsage } from './meter';
@@ -140,7 +141,7 @@ export const handleStripeEvent = async (event: Stripe.Event): Promise<void> => {
       await fulfillCheckoutSession(event.data.object);
       break;
     case 'invoice.created':
-      await chargePaygDraft(event.data.object);
+      if (event.data.object.billing_reason === 'subscription_threshold') await chargePaygDraft(event.data.object);
       break;
     case 'invoice.paid':
     case 'invoice.payment_failed': {
@@ -153,6 +154,11 @@ export const handleStripeEvent = async (event: Stripe.Event): Promise<void> => {
     case 'customer.subscription.updated':
     case 'customer.subscription.deleted':
       await syncSubscription(event.data.object.id);
+      break;
+    case 'customer.updated':
+      if (event.data.previous_attributes?.invoice_settings?.default_payment_method !== undefined) {
+        await moveSubscriptionsToDefaultCard(event.data.object.id);
+      }
       break;
     default:
       break;

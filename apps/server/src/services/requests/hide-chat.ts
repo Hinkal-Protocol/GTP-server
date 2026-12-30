@@ -1,6 +1,7 @@
 import { CHECK_STAGE, CHECK_STATE, QUESTION_DECISION, type QuestionDecision, REQUEST_STATUS } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import { ASKER_OUTCOME, CHECK_STALE_MS } from '@/constants';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { DraftModel, RequestModel } from '@/models';
 import type { AccountDocument, RequestDocument } from '@/types';
 import { touched } from './activity';
@@ -61,10 +62,9 @@ export const hideChatForAsker = async (found: RequestDocument, owner: string): P
     { requestId: trusted({ $in: rows.map((row) => row.requestId) }) },
     { $set: { askerHiddenAt: new Date(), answerUnseen: false } },
   );
+  const subjectEmailHash = lookupHash(found.subjectEmail);
   await DraftModel.deleteMany(
-    found.teamId
-      ? { teamId: found.teamId, subjectEmail: found.subjectEmail }
-      : { owner, teamId: null, subjectEmail: found.subjectEmail },
+    found.teamId ? { teamId: found.teamId, subjectEmailHash } : { owner, teamId: null, subjectEmailHash },
   );
   return true;
 };
@@ -100,7 +100,7 @@ const declineAll = async (rows: RequestDocument[]): Promise<void> => {
 export const declineOpenFrom = async (
   session: Pick<AccountDocument, 'email' | 'googleSub'>,
   requesterEmail: string,
-): Promise<void> => declineAll(await receivedFrom(session, { requesterEmail }));
+): Promise<void> => declineAll(await receivedFrom(session, { requesterEmailHash: lookupHash(requesterEmail) }));
 
 export const hideChatForSubject = async (
   session: Pick<AccountDocument, 'email' | 'googleSub'>,

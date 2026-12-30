@@ -1,4 +1,7 @@
 export const ISO_DATE_LENGTH = 10;
+export const ISO_MINUTE_LENGTH = 16;
+export const PREVIOUS_LOCAL_DAY_BEFORE_UTC_HOUR = 8; // 08:00 UTC
+export const NEXT_LOCAL_DAY_FROM_UTC_HOUR = 14; // 14:00 UTC
 export const ISO_MONTH_LENGTH = 7;
 export const ISO_YEAR_LENGTH = 4;
 
@@ -7,7 +10,7 @@ export const JUDGE_MAX_TOKENS = 32000;
 export const MAX_REASONS = 8;
 export const MAX_REASONS_IN_DEPTH = 16;
 export const UNSHAREABLE_SUMMARY =
-  'GTP found an answer, but it holds details GTP never shares, such as phone, card or account numbers, or keys.';
+  'GTP found an answer, but it holds details GTP never shares, such as passwords, keys or seed phrases.';
 export const FACT_CHECK_MAX_TOKENS = 32000;
 export const QUESTION_LANGUAGE_MAX_TOKENS = 200;
 export const LANGUAGE_NAME = /^[\p{L} ()-]{2,40}$/u;

@@ -49,6 +49,7 @@ import {
 } from '@/constants';
 import { deleteShareImage } from '@/API';
 import { PredicateUnavailableError } from '@/errors';
+import { lookupHash } from '@/functions/crypto/encryption';
 import { sha256 } from '@/functions/crypto/hash';
 import { undeliverableReason } from '@/functions/mail';
 import { chatFiles, fileIdsOf, Logger, nameFromEmail } from '@/functions/utils';
@@ -87,7 +88,7 @@ import {
   mayManageRound,
   type Person,
 } from '@/services/requests/team-access';
-import { shareLinkOf } from '@/services/share/share-link';
+import { prepareShareImage, shareLinkOf } from '@/services/share/share-link';
 import { PERSONAL_SPACE, type Space, spaceOf } from '@/services/teams/space';
 import { teamFacesOf } from '@/services/teams/teams';
 import { usageRevisionOf } from '@/services/usage/balances';
@@ -336,8 +337,10 @@ const openRequest = async (
     requestId: newRequestId(),
     requesterName,
     requesterEmail: owner.requesterEmail,
+    requesterEmailHash: lookupHash(owner.requesterEmail),
     teamId: owner.teamId ?? null,
     subjectEmail: subjectEmail.trim(),
+    subjectEmailHash: lookupHash(subjectEmail),
     questions,
     chat: chatTurns(chat, REQUEST_CHAT_MAX_CHARS),
     language: languageCode(language),
@@ -416,7 +419,8 @@ export const createRequest = async (req: Request, res: Response) => {
     );
     if (!questions) return res.status(status ?? HttpStatus.BadRequest).json(refused);
 
-    const account = session ?? (await AccountModel.findOne({ email: requesterEmail }, { displayName: 1 }));
+    const account =
+      session ?? (await AccountModel.findOne({ emailHash: lookupHash(requesterEmail) }, { displayName: 1 }));
     const requesterName = account?.displayName.trim() || nameFromEmail(requesterEmail) || DEFAULT_REQUESTER_NAME;
     const created = await openRequest(requesterName, owner, body.subjectEmail, questions, body.chat, body.language);
     if (!created) {
@@ -1153,6 +1157,7 @@ export const setQuestionVisibility = async (req: Request, res: Response) => {
       { $set: { 'questions.$.isPublic': isPublic, ...(!isPublic && { 'questions.$.shareImage': null }) } },
     );
     if (!isPublic && question.shareImage) await deleteShareImage(question.shareImage);
+    if (isPublic) await prepareShareImage(found.requestId, question.questionId);
     const body: AnswerVisibilityResult = { isPublic, link: isPublic ? shareLinkOf(found, question) : null };
     return res.status(HttpStatus.Ok).json(body);
   } catch (error) {
@@ -1171,7 +1176,7 @@ export const markRequestSeen = async (req: Request, res: Response) => {
     if (found && (await isAskerOf(session, found))) {
       await RequestModel.updateMany(
         chatFilter(found, found.subjectEmail),
-        found.teamId ? { $addToSet: { answerSeenBy: session.email.toLowerCase() } } : { $set: { answerUnseen: false } },
+        found.teamId ? { $addToSet: { answerSeenBy: lookupHash(session.email) } } : { $set: { answerUnseen: false } },
       );
     }
     return res.status(HttpStatus.Ok).json({});

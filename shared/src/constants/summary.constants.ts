@@ -6,3 +6,5 @@ export const SUMMARY_ALWAYS_JOIN_END = /(?:^|[\s(])(?:Dr|Mr|Mrs|Ms|Prof|Sr|Jr|e\
 export const SUMMARY_SUFFIX_END = /(?:^|[\s(])(?:Inc|Ltd|LLC|LLP|PLC|Corp|Co|Bros|U\.S|U\.K|etc)\.\s*$/;
 export const SUMMARY_CONTINUATION = /^[([{/,;:&\-–—]/;
 export const SUMMARY_REF_BEFORE_STOP = /\.((?:\s*\{\d+\})+)\./g;
+
+export const HIDDEN_CODE = '[hidden code]';

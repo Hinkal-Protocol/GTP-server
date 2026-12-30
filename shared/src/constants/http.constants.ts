@@ -2,6 +2,7 @@ export enum HttpStatus {
   Ok = 200,
   Created = 201,
   Accepted = 202,
+  NoContent = 204,
   MultipleChoices = 300,
   MovedPermanently = 301,
   BadRequest = 400,
