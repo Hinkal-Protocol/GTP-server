@@ -324,11 +324,12 @@ export const CHAT_COPY = {
   depthInDepthHint:
     'The fullest picture of what GTP verified. Answers can include names, quotes, figures, your pay and other personal details when the records show them. Never passwords or keys.',
   payerLead: 'Who pays for this check?',
-  payerAsker: '{asker}, who asked',
+  payerAsker: 'Wait for {asker} to pay',
+  payerAskerHint: 'Ask {asker} to add usage. You’ll get an email when you can run the check.',
   payerAskerEmpty: '{asker} doesn’t have enough usage left for a check right now.',
-  payerMe: 'Me',
-  payerMeHint: 'The check counts against your own usage.',
-  payerMeHintInTeam: 'The check counts against your own usage, not a team’s.',
+  payerMe: 'I’ll pay for it myself',
+  payerMeHint: 'No need to wait. The check counts against your own usage.',
+  payerMeHintInTeam: 'No need to wait. The check counts against your own usage, not a team’s.',
   payerMeEmpty:
     'You don’t have enough usage left for this check. Plans open in a new tab, so nothing here is lost. You can try again soon after your usage updates.',
   payerMeEmptyPayg:
@@ -337,8 +338,8 @@ export const CHAT_COPY = {
     'What’s left of your pay-as-you-go limit doesn’t cover this check. Raise the limit or choose a plan. Nothing here is lost. You can try again soon after your usage updates.',
   payerMeEmptyOverdue:
     'Your last pay-as-you-go payment didn’t go through. Pay the bill or choose a plan to run this check. Nothing here is lost. You can try again soon after your usage updates.',
-  payerTeam: '{team}',
-  payerTeamHint: 'The check counts against {team}’s shared usage.',
+  payerTeam: '{team} pays for it',
+  payerTeamHint: 'No need to wait. The check counts against {team}’s shared usage.',
   askForUsage: 'Ask {asker} to add usage',
   askedForUsage: 'We let {asker} know. You’ll get an email when you can run the check.',
   exclusionsLabel: 'Anything you don’t want checked?',

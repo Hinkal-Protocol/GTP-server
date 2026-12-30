@@ -30,7 +30,7 @@ export const USAGE_ERRORS = {
   exhausted: 'You’ve used all your GTP usage. See plans to upgrade.',
   ipLimit: 'You’ve reached today’s limit for chatting without an account. Sign in to keep going.',
   askerOutOfUsage:
-    'This check can’t run right now because the person who asked doesn’t have enough usage left for it. We’ve let them know, so please try again later, or pay for it yourself.',
+    'This check can’t run right now because the person who asked doesn’t have enough usage left for it. We’ve let them know. You can wait for them to add more, or run it again and pay for it yourself.',
   answererOutOfUsage:
     'You don’t have enough usage left for this check. Use pay as you go or see plans to keep going, or let the person who asked pay.',
   answererTeamOutOfUsage:
