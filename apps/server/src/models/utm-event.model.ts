@@ -1,3 +1,4 @@
+import { DEPLOYMENT_MODE } from '@gtp/shared';
 import mongoose, { Schema } from 'mongoose';
 import { UTM_EVENT, UTM_EVENT_VALUES } from '@/constants';
 import type { UtmEventDocument } from '@/types';
@@ -11,6 +12,7 @@ const utmEventSchema = new Schema<UtmEventDocument>(
     questionCount: { type: Number, default: 0 },
     paidUsd: { type: Number, default: 0 },
     refId: { type: String, default: null },
+    deployment: { type: String, default: DEPLOYMENT_MODE },
     createdAt: { type: Date, default: Date.now },
   },
   { collection: 'utm_events' },

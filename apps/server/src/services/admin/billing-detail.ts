@@ -1,6 +1,7 @@
 import { PAY_AS_YOU_GO, REQUEST_STATUS } from '@gtp/shared';
+import { trusted } from 'mongoose';
 import type Stripe from 'stripe';
-import { ADMIN_DAY_FORMAT, CENTS_PER_USD, STRIPE_LIST_MAX } from '@/constants';
+import { ADMIN_DAY_FORMAT, ADMIN_DEPLOYMENTS, CENTS_PER_USD, STRIPE_LIST_MAX } from '@/constants';
 import { lookupHash } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { AccountModel, GeminiUsageModel, RequestModel } from '@/models';
@@ -131,7 +132,7 @@ const stripeHistoryOf = async (customerIds: string[]) => {
 
 export const userDetailOf = async (id: string, range: AdminRange): Promise<AdminUserDetail | null> => {
   const account = await AccountModel.findOne(
-    { googleSub: id },
+    { googleSub: id, deployments: trusted({ $in: ADMIN_DEPLOYMENTS }) },
     { _id: 0, googleSub: 1, email: 1, displayName: 1, createdAt: 1, accessGrantedAt: 1, signedOutAt: 1 },
   ).lean<{
     googleSub: string;
@@ -153,7 +154,11 @@ export const userDetailOf = async (id: string, range: AdminRange): Promise<Admin
     costsOf(payers, range, '$feature'),
     costsOf(payers, range, { $dateToString: { format: ADMIN_DAY_FORMAT, date: '$createdAt' } }),
     stripeHistoryOf(customers),
-    RequestModel.countDocuments({ subjectEmailHash: lookupHash(email), status: REQUEST_STATUS.completed }),
+    RequestModel.countDocuments({
+      subjectEmailHash: lookupHash(email),
+      status: REQUEST_STATUS.completed,
+      deployment: trusted({ $in: ADMIN_DEPLOYMENTS }),
+    }),
   ]);
   return {
     user,

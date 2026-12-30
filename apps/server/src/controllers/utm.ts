@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { HttpStatus, UTM_SOURCE_MAX, type UtmSignInBody, type UtmVisitBody, type UtmVisitResponse } from '@gtp/shared';
-import { ERROR_MESSAGES, UTM_ERRORS, UTM_EVENT, UTM_VISIT_ID_PATTERN } from '@/constants';
+import { ERROR_MESSAGES, OWN_DEPLOYMENT_MATCH, UTM_ERRORS, UTM_EVENT, UTM_VISIT_ID_PATTERN } from '@/constants';
 import { Logger } from '@/functions/utils';
 import { rejectOverCap, utmVisitCapReached } from '@/middlewares/rateLimit';
 import { callerEmailOf } from '@/middlewares/requireSession';
@@ -58,7 +58,7 @@ export const listUtmSources = async (req: Request, res: Response) => {
 
   try {
     const sources = await UtmEventModel.aggregate<UtmSourceRow>([
-      { $match: { createdAt: { $gte: from, $lte: to } } },
+      { $match: { ...OWN_DEPLOYMENT_MATCH, createdAt: { $gte: from, $lte: to } } },
       {
         $group: {
           _id: '$utmSource',

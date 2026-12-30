@@ -14,6 +14,7 @@ import {
   ADMIN_WATCH_MAX,
   CENTS_PER_USD,
   OVERDUE_SUBSCRIPTION_STATUSES,
+  OWN_DEPLOYMENT_MATCH,
   PAYG_CANCELING,
   PAYG_MARKUP,
   STRIPE_LIST_MAX,
@@ -135,10 +136,8 @@ const createdMatch = (range: AdminRange) =>
       }
     : {};
 
-const ownDeployment = { deployment: { $in: ADMIN_DEPLOYMENTS } };
-
 export const usageMatch = (range: AdminRange, payers?: string[]) => ({
-  ...ownDeployment,
+  ...OWN_DEPLOYMENT_MATCH,
   ...(payers && { byHash: { $in: payers.map(lookupHash) } }),
   ...createdMatch(range),
 });
@@ -197,7 +196,7 @@ const costsByPayer = (range: AdminRange, payers?: string[]) =>
 
 const lastUsageByPayer = (payers?: string[]) =>
   GeminiUsageModel.aggregate<LastUsageRow>([
-    { $match: { ...ownDeployment, ...(payers && { byHash: { $in: payers.map(lookupHash) } }) } },
+    { $match: { ...OWN_DEPLOYMENT_MATCH, ...(payers && { byHash: { $in: payers.map(lookupHash) } }) } },
     { $sort: { byHash: 1, createdAt: -1 } },
     { $group: { _id: '$byHash', last: { $first: '$createdAt' } } },
   ]).allowDiskUse(true);
@@ -211,7 +210,7 @@ const inRangeCondition = (range: AdminRange) => ({
 
 const askedByEmail = (range: AdminRange, email?: string) =>
   RequestModel.aggregate<AskedRow>([
-    ...(email ? [{ $match: { requesterEmailHash: lookupHash(email) } }] : []),
+    { $match: { ...OWN_DEPLOYMENT_MATCH, ...(email && { requesterEmailHash: lookupHash(email) }) } },
     {
       $group: {
         _id: '$requesterEmailHash',
@@ -284,9 +283,10 @@ const snapshotFrom = (range: AdminRange, rows: SnapshotRows): Snapshot => {
 
 const loadEveryone = async (range: AdminRange): Promise<Snapshot> => {
   const [accounts, balances, members, teams, costs, lastUsage, asked, paid] = await Promise.all([
-    AccountModel.find({}, { _id: 0, googleSub: 1, email: 1, displayName: 1, createdAt: 1, accessGrantedAt: 1 }).lean<
-      AccountRow[]
-    >(),
+    AccountModel.find(
+      { deployments: trusted({ $in: ADMIN_DEPLOYMENTS }) },
+      { _id: 0, googleSub: 1, email: 1, displayName: 1, createdAt: 1, accessGrantedAt: 1 },
+    ).lean<AccountRow[]>(),
     balancesOf(),
     TeamMemberModel.find(activeMember, MEMBER_FIELDS).lean<MemberRow[]>(),
     TeamModel.find({ deletedAt: null }, TEAM_FIELDS).lean<TeamRow[]>(),

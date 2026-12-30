@@ -10,6 +10,7 @@ import type {
   CheckPayer,
   CheckStage,
   CheckState,
+  DeploymentMode,
   EvidenceSourceId,
   FeedbackKind,
   FeedbackRating,
@@ -134,6 +135,7 @@ export interface RequestDocument {
   subjectHiddenAt: Date | null;
   askerTitle: string | null;
   subjectTitle: string | null;
+  deployment?: DeploymentMode;
 }
 
 export interface AccountDocument {
@@ -147,6 +149,7 @@ export interface AccountDocument {
   askerProfile: string;
   character: CharacterLook | null;
   picture: string | null;
+  deployments: DeploymentMode[];
   createdAt: Date;
 }
 
@@ -158,6 +161,7 @@ export interface UtmEventDocument {
   questionCount: number;
   paidUsd: number;
   refId: string | null;
+  deployment?: DeploymentMode;
   createdAt: Date;
 }
 
@@ -171,6 +175,7 @@ export interface FeedbackDocument {
   rating: FeedbackRating;
   note: string;
   chat: ChatTurn[];
+  deployment?: DeploymentMode;
   createdAt: Date;
   updatedAt: Date;
 }

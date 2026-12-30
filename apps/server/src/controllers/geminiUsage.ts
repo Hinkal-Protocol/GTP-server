@@ -1,7 +1,13 @@
 import { Request, Response } from 'express';
 import { HttpStatus } from '@gtp/shared';
 import { trusted } from 'mongoose';
-import { ERROR_MESSAGES, GEMINI_TOKEN_KEYS, GEMINI_USD_KEYS, GEMINI_USD_PER_MILLION } from '@/constants';
+import {
+  ERROR_MESSAGES,
+  GEMINI_TOKEN_KEYS,
+  GEMINI_USD_KEYS,
+  GEMINI_USD_PER_MILLION,
+  OWN_DEPLOYMENT_MATCH,
+} from '@/constants';
 import { encryptedString } from '@/functions/crypto/encryption';
 import { Logger } from '@/functions/utils';
 import { GeminiUsageModel, RequestModel } from '@/models';
@@ -42,6 +48,7 @@ const byCost = (a: GeminiUsageTotals, b: GeminiUsageTotals) => b.usd - a.usd;
 // One row per user, feature and question, newest question first
 const usageRows = (prices: readonly GeminiPrice[]) =>
   GeminiUsageModel.aggregate<UsageRow>([
+    { $match: OWN_DEPLOYMENT_MATCH },
     {
       $group: {
         _id: { byHash: '$byHash', feature: '$feature', questionId: '$questionId' },
@@ -62,7 +69,7 @@ const groupKey = ({ byHash, feature, questionId }: UsageGroup) => `${byHash}\n${
 // Summed per key inside Mongo: pushing every call's details into $group runs past its memory limit
 const detailsByQuestion = async (): Promise<Map<string, GeminiDetails>> => {
   const rows = await GeminiUsageModel.aggregate<DetailRow>([
-    { $match: { questionId: { $ne: null }, details: { $type: 'object' } } },
+    { $match: { ...OWN_DEPLOYMENT_MATCH, questionId: { $ne: null }, details: { $type: 'object' } } },
     { $project: { byHash: 1, feature: 1, questionId: 1, details: { $objectToArray: '$details' } } },
     { $unwind: '$details' },
     {

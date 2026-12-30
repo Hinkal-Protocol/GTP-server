@@ -18,6 +18,7 @@ const accountSchema = new Schema<AccountDocument>(
       default: null,
     },
     picture: { type: String, default: null },
+    deployments: { type: [String], default: [] },
     createdAt: { type: Date, default: Date.now },
   },
   { collection: 'accounts' },

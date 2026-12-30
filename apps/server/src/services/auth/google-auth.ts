@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { type HydratedDocument, trusted } from 'mongoose';
-import { GOOGLE_CLIENT_ID, MAX_SIGNED_IN_ACCOUNTS } from '@gtp/shared';
+import { DEPLOYMENT_MODE, GOOGLE_CLIENT_ID, MAX_SIGNED_IN_ACCOUNTS } from '@gtp/shared';
 import {
   GOOGLE_ISSUERS,
   GOOGLE_JWKS_URL,
@@ -62,6 +62,7 @@ export const accountForSignIn = async (
   account.emailHash = lookupHash(identity.email);
   account.displayName = identity.name ?? account.displayName;
   account.avatarUrl = identity.picture ?? account.avatarUrl;
+  if (!account.deployments.includes(DEPLOYMENT_MODE)) account.deployments.push(DEPLOYMENT_MODE);
 
   return account;
 };

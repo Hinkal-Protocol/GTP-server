@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import {
   type ChatTurn,
+  DEPLOYMENT_MODE,
   FEEDBACK_CHAT_MAX,
   FEEDBACK_KIND,
   FEEDBACK_NOTE_MIN,
@@ -12,6 +13,7 @@ import {
 } from '@gtp/shared';
 import { trusted } from 'mongoose';
 import {
+  ADMIN_DEPLOYMENTS,
   ERROR_MESSAGES,
   FEEDBACK_ERRORS,
   FEEDBACK_NOTE_MAX,
@@ -69,6 +71,7 @@ export const rateFeedback = async (req: Request, res: Response) => {
             rating: rating as FeedbackRating,
             note: remark,
             chat: remark ? chatOf(chat) : [],
+            deployment: DEPLOYMENT_MODE,
             updatedAt: new Date(),
           },
           $setOnInsert: { text: item.text, createdAt: new Date() },
@@ -84,12 +87,13 @@ export const rateFeedback = async (req: Request, res: Response) => {
 };
 
 export const listFeedback = async (_req: Request, res: Response) => {
+  const deployment = trusted({ $in: ADMIN_DEPLOYMENTS });
   try {
     const [likes, dislikes, entries] = await Promise.all([
-      FeedbackModel.countDocuments({ rating: FEEDBACK_RATING.like }),
-      FeedbackModel.countDocuments({ rating: FEEDBACK_RATING.dislike }),
+      FeedbackModel.countDocuments({ rating: FEEDBACK_RATING.like, deployment }),
+      FeedbackModel.countDocuments({ rating: FEEDBACK_RATING.dislike, deployment }),
       FeedbackModel.find(
-        { $or: [{ rating: FEEDBACK_RATING.dislike }, { note: trusted({ $ne: '' }) }] },
+        { deployment, $or: [{ rating: FEEDBACK_RATING.dislike }, { note: trusted({ $ne: '' }) }] },
         { _id: 0, email: 1, kind: 1, target: 1, text: 1, rating: 1, note: 1, chat: 1, updatedAt: 1 },
       )
         .sort({ updatedAt: -1 })

@@ -3,6 +3,7 @@ import { DEPLOYMENT_MODES, type DeploymentMode, IS_PRODUCTION, PAY_AS_YOU_GO } f
 export const ADMIN_DEPLOYMENTS: DeploymentMode[] = IS_PRODUCTION
   ? [DEPLOYMENT_MODES.production]
   : [DEPLOYMENT_MODES.staging, DEPLOYMENT_MODES.development];
+export const OWN_DEPLOYMENT_MATCH = { deployment: { $in: ADMIN_DEPLOYMENTS } };
 
 export const ADMIN_FREE_PLAN = 'free';
 export const ADMIN_PLANS = ['personal', 'pro', 'team', PAY_AS_YOU_GO, ADMIN_FREE_PLAN] as const;

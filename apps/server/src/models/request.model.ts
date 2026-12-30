@@ -13,6 +13,7 @@ import {
   CHECK_PAYER_VALUES,
   CHECK_STAGE_VALUES,
   CHECK_STATE_VALUES,
+  DEPLOYMENT_MODE,
   type Predicate,
   QUESTION_DECISION,
   QUESTION_DECISION_VALUES,
@@ -224,6 +225,7 @@ const requestSchema = new Schema<RequestDocument>(
     subjectHiddenAt: { type: Date, default: null },
     askerTitle: { type: String, default: null }, // the asker's private name for the chat, shown only to them
     subjectTitle: { type: String, default: null }, // the subject's private name for the chat, shown only to them
+    deployment: { type: String, default: DEPLOYMENT_MODE },
   },
   { collection: 'requests', timestamps: true },
 );

@@ -1,6 +1,6 @@
 import mongoose, { Schema } from 'mongoose';
 import mongooseLeanGetters from 'mongoose-lean-getters';
-import { FEEDBACK_KIND, FEEDBACK_RATING } from '@gtp/shared';
+import { DEPLOYMENT_MODE, FEEDBACK_KIND, FEEDBACK_RATING } from '@gtp/shared';
 import type { FeedbackDocument } from '@/types';
 import { encryptedString } from '@/functions/crypto/encryption';
 import { chatTurnSchema } from './request.model';
@@ -16,6 +16,7 @@ const feedbackSchema = new Schema<FeedbackDocument>(
     rating: { type: String, enum: Object.values(FEEDBACK_RATING), required: true },
     note: { ...encryptedString, default: '' },
     chat: { type: [chatTurnSchema], default: [] },
+    deployment: { type: String, default: DEPLOYMENT_MODE },
     createdAt: { type: Date, default: Date.now },
     updatedAt: { type: Date, default: Date.now },
   },
