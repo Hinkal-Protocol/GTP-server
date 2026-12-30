@@ -151,7 +151,7 @@ const startServer = async () => {
     await mongoose.connect(DB_URI, MONGO_CONNECTION_OPTIONS);
 
     const server = app.listen(port, () => {
-      Logger.log(SERVER_LISTENING, port, 'DEPLOYMENT_MODE', DEPLOYMENT_MODE);
+      Logger.log(SERVER_LISTENING, port, 'DEPLOYMENT_MODE:', DEPLOYMENT_MODE);
     });
     if (IS_TEE) server.keepAliveTimeout = TEE_KEEP_ALIVE_TIMEOUT_MS;
     attachAttestor(server);
